@@ -37,6 +37,14 @@ keep_worktree_asked() {
   "$herdr" pane read --source visible "$1" 2>/dev/null | grep -q '❯ 1\. Keep worktree'
 }
 
+# /exit in a session with cron jobs (CronCreate) opens "Background work is
+# running" with the cursor on "1. Exit and stop tasks". Stopping them is fine:
+# `claude --resume` brings a session's cron jobs back. A shell in the background
+# would be listed there too, but such a session is skipped before the /exit.
+stop_tasks_asked() {
+  "$herdr" pane read --source visible "$1" 2>/dev/null | grep -q '❯ 1\. Exit and stop tasks'
+}
+
 claude_pid() {
   "$herdr" pane process-info --pane "$1" |
     jq -r '.result.process_info.foreground_processes[] | select(.argv0 == "claude") | .pid' | head -1
@@ -91,8 +99,20 @@ claude_restart_pane() {
   # runs (a monitor, a dev server); exiting would kill it, -a or not.
   [ "$(jq -r .status "$reg")" = shell ] &&
     { echo "$label: skipped, a background shell is still running"; return; }
+  # Its own check too, as the status line's: any command Claude Code runs (a
+  # Bash call in the background, a Monitor) is a child sourcing its shell
+  # snapshot.
+  pgrep -qP "$pid" -f shell-snapshots &&
+    { echo "$label: skipped, a command it started is still running"; return; }
   [ "$state" = idle ] && [ "$(jq -r .status "$reg")" = idle ] ||
     { echo "$label: skipped, working"; return; }
+  # Unlike its cron jobs, a /loop's next wakeup does not come back on resume.
+  if (( ${#transcript} )); then
+    local loop
+    read -r loop _ < <(python3 -I ~/.dotfiles/shell/_tools/claude/statusline-jobs.py \
+      "$transcript" "$(jq -r '.startedAt // 0' "$reg")" 2>/dev/null)
+    (( loop )) && { echo "$label: skipped, a /loop is waiting"; return; }
+  fi
   prompt_is_empty "$pane" || { echo "$label: skipped, prompt has a draft"; return; }
 
   # Keep the flags it was started with, minus the resume/continue ones.
@@ -114,10 +134,14 @@ claude_restart_pane() {
   fi
 
   "$herdr" pane run "$pane" "/exit" >/dev/null
-  # A session in a worktree asks whether to keep it on the way out; keep it.
-  if wait_until "! kill -0 $pid 2>/dev/null || keep_worktree_asked $pane"; then
-    keep_worktree_asked "$pane" && "$herdr" pane send-keys "$pane" enter >/dev/null
-  fi
+  # On the way out a session may ask to stop its cron jobs (yes), then, in a
+  # worktree, whether to keep it (keep it); each with the cursor on the answer.
+  for i in 1 2; do
+    wait_until "! kill -0 $pid 2>/dev/null || stop_tasks_asked $pane || keep_worktree_asked $pane" || break
+    kill -0 $pid 2>/dev/null || break
+    "$herdr" pane send-keys "$pane" enter >/dev/null
+    sleep 1
+  done
   wait_until "! kill -0 $pid 2>/dev/null" || { echo "$label: did not exit, left as it was"; return; }
 
   # A subshell, so the pane's shell stays in its own folder.
