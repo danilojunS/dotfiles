@@ -7,12 +7,14 @@
 #
 # Prints "<loop> <cron> <jobs>": the epoch seconds of the loop's next wakeup
 # and of the next cron run (0 when there is none), and how many cron jobs are
-# live. Cron jobs count from when they were created: a resumed session gets
-# them back (claude --resume/--continue restores CronCreate jobs, short of the
-# expired ones below). A /loop does not come back, so a wakeup counts only when
-# scheduled after <started_ms>, when this process started.
+# live. Cron jobs count from when they were created: a resumed session usually
+# gets them back (claude --resume/--continue restores CronCreate jobs, short of
+# the expired ones below), but not always. So a CronList result is the truth at
+# its time: a job it does not list is gone, even with no CronDelete. A /loop
+# does not come back, so a wakeup counts only when scheduled after
+# <started_ms>, when this process started.
 #
-# One-shot jobs end at their run; recurring ones expire 7 days after they were
+# One-shot jobs end at their run; recurring ones expire 30 days after they were
 # created. The scheduler moves each job by a fixed offset of its own, which
 # CronCreate's nextFireAt already includes; the later runs keep that offset. A
 # wakeup still counts for 5 minutes past its time, while the turn it woke runs
@@ -23,8 +25,9 @@ import sys
 import time
 from datetime import datetime, timedelta
 
-TOOLS = ("CronCreate", "CronDelete", "ScheduleWakeup")
+TOOLS = ("CronCreate", "CronDelete", "CronList", "ScheduleWakeup")
 WEEK = 7 * 86400
+EXPIRY = 30 * 86400
 GRACE = 300
 
 
@@ -115,6 +118,9 @@ def main(path, started):
             jobs[r["id"]] = (args.get("cron", ""), r.get("recurring", True), r.get("nextFireAt", 0) / 1000, t)
         elif name == "CronDelete":
             jobs.pop(r.get("id"), None)
+        elif name == "CronList" and isinstance(r.get("jobs"), list):
+            listed = {j.get("id") for j in r["jobs"] if isinstance(j, dict)}
+            jobs = {k: v for k, v in jobs.items() if k in listed}
         elif name == "ScheduleWakeup":
             wake = 0 if r.get("stopped") else r.get("scheduledFor", 0) / 1000
 
@@ -124,7 +130,7 @@ def main(path, started):
             if first > now:
                 runs.append(first)
             continue
-        if now >= created + WEEK:
+        if now >= created + EXPIRY:
             continue
         if first > now:
             runs.append(first)
@@ -136,7 +142,7 @@ def main(path, started):
             nxt = next_match(match, datetime.fromtimestamp(now - offset))
         except (ValueError, AttributeError):
             nxt = None
-        runs.append(min(nxt.timestamp() + offset, created + WEEK) if nxt else created + WEEK)
+        runs.append(min(nxt.timestamp() + offset, created + EXPIRY) if nxt else created + EXPIRY)
 
     loop = int(wake) if wake and wake + GRACE > now else 0
     print(loop, int(min(runs)) if runs else 0, len(runs))
