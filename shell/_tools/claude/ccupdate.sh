@@ -13,7 +13,8 @@
 # A session is left alone when it is already on the installed version (unless
 # -a), when herdr or Claude Code says it is not idle (a shell it started in the
 # background counts: exiting would kill it), when its prompt holds a
-# draft (the /exit would be sent along with it), or when it is the pane this
+# draft (the /exit would be sent along with it), when it has cron jobs or a
+# /loop waiting (neither comes back on resume), or when it is the pane this
 # runs in. A session in a worktree keeps it: ccupdate answers "Keep worktree"
 # on the way out. Background sessions (claude --bg) are respawned too.
 #
@@ -38,11 +39,19 @@ keep_worktree_asked() {
 }
 
 # /exit in a session with cron jobs (CronCreate) opens "Background work is
-# running" with the cursor on "1. Exit and stop tasks". Stopping them is fine:
-# `claude --resume` brings a session's cron jobs back. A shell in the background
-# would be listed there too, but such a session is skipped before the /exit.
+# running" with the cursor on "1. Exit and stop tasks". Stopping them loses
+# them: they live in the process only, and `claude --resume` does not bring
+# them back (the Infra session's hourly check, 24/11). Such a session is
+# skipped before the /exit; this catches one whose jobs that check missed.
 stop_tasks_asked() {
   "$herdr" pane read --source visible "$1" 2>/dev/null | grep -q '❯ 1\. Exit and stop tasks'
+}
+
+# What a session has scheduled, from its transcript: "<loop> <cron> <jobs>",
+# as statusline-jobs.py prints it.
+claude_scheduled() {
+  python3 -I ~/.dotfiles/shell/_tools/claude/statusline-jobs.py \
+    "$1" "$(jq -r '.startedAt // 0' "$2")" 2>/dev/null
 }
 
 claude_pid() {
@@ -106,12 +115,12 @@ claude_restart_pane() {
     { echo "$label: skipped, a command it started is still running"; return; }
   [ "$state" = idle ] && [ "$(jq -r .status "$reg")" = idle ] ||
     { echo "$label: skipped, working"; return; }
-  # Unlike its cron jobs, a /loop's next wakeup does not come back on resume.
+  # Neither a /loop's next wakeup nor a cron job comes back on resume.
   if (( ${#transcript} )); then
-    local loop
-    read -r loop _ < <(python3 -I ~/.dotfiles/shell/_tools/claude/statusline-jobs.py \
-      "$transcript" "$(jq -r '.startedAt // 0' "$reg")" 2>/dev/null)
+    local loop jobs
+    read -r loop _ jobs < <(claude_scheduled "$transcript" "$reg")
     (( loop )) && { echo "$label: skipped, a /loop is waiting"; return; }
+    (( jobs )) && { echo "$label: skipped, it has cron jobs: a restart would lose them"; return; }
   fi
   prompt_is_empty "$pane" || { echo "$label: skipped, prompt has a draft"; return; }
 
@@ -134,14 +143,21 @@ claude_restart_pane() {
   fi
 
   "$herdr" pane run "$pane" "/exit" >/dev/null
-  # On the way out a session may ask to stop its cron jobs (yes), then, in a
-  # worktree, whether to keep it (keep it); each with the cursor on the answer.
-  for i in 1 2; do
-    wait_until "! kill -0 $pid 2>/dev/null || stop_tasks_asked $pane || keep_worktree_asked $pane" || break
-    kill -0 $pid 2>/dev/null || break
-    "$herdr" pane send-keys "$pane" enter >/dev/null
+  # On the way out a session in a worktree asks whether to keep it: keep it,
+  # the cursor is on it. One that asks to stop cron jobs stays, Esc.
+  wait_until "! kill -0 $pid 2>/dev/null || stop_tasks_asked $pane || keep_worktree_asked $pane"
+  if kill -0 $pid 2>/dev/null && stop_tasks_asked "$pane"; then
+    "$herdr" pane send-keys "$pane" esc >/dev/null
     sleep 1
-  done
+    if stop_tasks_asked "$pane"; then
+      echo "$label: skipped, it has cron jobs, and it still asks whether to stop them: answer it by hand"
+    else
+      echo "$label: skipped, it has cron jobs: a restart would lose them"
+    fi
+    return
+  fi
+  kill -0 $pid 2>/dev/null && keep_worktree_asked "$pane" &&
+    "$herdr" pane send-keys "$pane" enter >/dev/null
   wait_until "! kill -0 $pid 2>/dev/null" || { echo "$label: did not exit, left as it was"; return; }
 
   # A subshell, so the pane's shell stays in its own folder.
@@ -157,7 +173,8 @@ claude_restart_pane() {
 # daemon, not in a pane: `claude respawn <id>` restarts one on the installed
 # version, the conversation kept. The same rules as for the panes.
 claude_respawn_bg() {
-  local id=$1 pid=$2 name=$3 reg version label
+  local id=$1 pid=$2 name=$3 reg version label loop jobs
+  local -a transcript
   reg=~/.claude/sessions/$pid.json
   [ -f "$reg" ] || return
   version=$(jq -r .version "$reg")
@@ -166,6 +183,12 @@ claude_respawn_bg() {
   [ "$(jq -r .status "$reg")" = shell ] &&
     { echo "$label: skipped, a background shell is still running"; return; }
   [ "$(jq -r .status "$reg")" = idle ] || { echo "$label: skipped, working"; return; }
+  transcript=(~/.claude/projects/*/$(jq -r .sessionId "$reg").jsonl(N[1]))
+  if (( ${#transcript} )); then
+    read -r loop _ jobs < <(claude_scheduled "$transcript" "$reg")
+    (( loop )) && { echo "$label: skipped, a /loop is waiting"; return; }
+    (( jobs )) && { echo "$label: skipped, it has cron jobs: a respawn would lose them"; return; }
+  fi
   if (( dry )); then
     echo "$label: would respawn $version -> $claude_latest"
   elif claude respawn "$id" >/dev/null 2>&1; then
@@ -185,6 +208,36 @@ claude_respawn_all_bg() {
     [ -n "$line" ] || continue
     claude_respawn_bg ${line%% *} ${${line#* }%% *} "${line#* * }" &
   done
+}
+
+# Passes each "<what>: <outcome>" line through as it comes, then sums them up:
+# what was restarted, and every session left alone and why. Shells left alone
+# (an editor, ssh, a draft) are only counted.
+update_report() {
+  local line
+  local -a done skipped shells failed
+  local same=0 would=0
+  while IFS= read -r line; do
+    print -r -- "$line"
+    case $line in
+      *": restarted "*|*": respawned "*|*": shell reloaded") done+=("$line") ;;
+      *": would "*) (( would++ )) ;;
+      *": already on "*) (( same++ )) ;;
+      *" ("*"): skipped, "*|"bg "*": skipped, "*) skipped+=("$line") ;;
+      *": skipped, "*) shells+=("$line") ;;
+      *": did not "*|*"did not come back"*|*" failed"*) failed+=("$line") ;;
+    esac
+  done
+  print
+  print -P "%B── summary ──%b"
+  (( ${#done} )) && print -P "%F{green}restarted (${#done}):%f" && printf '  %s\n' "${done[@]}"
+  (( would )) && print -P "%F{green}would restart or reload: $would%f"
+  (( same )) && print -P "%F{8}already up to date: $same%f"
+  (( ${#skipped} )) && print -P "%F{yellow}%BSKIPPED (${#skipped}):%b%f" &&
+    printf '  ⚠ %s\n' "${skipped[@]/: skipped, / — }"
+  (( ${#shells} )) && print -P "%F{8}shells left alone: ${#shells}%f"
+  (( ${#failed} )) && print -P "%F{red}%BFAILED (${#failed}):%b%f" && printf '  ✗ %s\n' "${failed[@]}"
+  (( ${#done} + would + same + ${#skipped} + ${#failed} )) || print "nothing to do"
 }
 
 [[ $ZSH_EVAL_CONTEXT == toplevel ]] || return 0
@@ -214,10 +267,11 @@ if [ -n "$HERDR_SOCKET_PATH" ]; then
 else
   echo "not inside herdr: its panes are left alone"
 fi
-for line in "${panes[@]}"; do
-  [ -n "$line" ] || continue
-  claude_restart_pane "$line" &
-done
-
-claude_respawn_all_bg
-wait
+{
+  for line in "${panes[@]}"; do
+    [ -n "$line" ] || continue
+    claude_restart_pane "$line" &
+  done
+  claude_respawn_all_bg
+  wait
+} 2>&1 | update_report

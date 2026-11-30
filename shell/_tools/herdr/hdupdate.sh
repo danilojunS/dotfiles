@@ -213,17 +213,18 @@ codex_restart_pane() {
 # --- All panes -----------------------------------------------------------------
 
 panes=("${(@f)$("$herdr" pane list | jq -r '.result.panes[] | "\(.pane_id) \(.agent // "-") \(.agent_status)"')}")
-for line in "${panes[@]}"; do
-  [ -n "$line" ] || continue
-  pane=${line%% *} rest=${line#* }
-  agent=${rest%% *} state=${rest#* }
-  case $agent in
-    claude) claude_restart_pane "$pane $state" & ;;
-    codex) codex_restart_pane "$pane $state" & ;;
-    -) [ "$pane" = "$HERDR_PANE_ID" ] || shell_reload_pane "$pane" & ;;
-    *) echo "$pane: skipped, $agent running" ;;
-  esac
-done
-
-claude_respawn_all_bg
-wait
+{
+  for line in "${panes[@]}"; do
+    [ -n "$line" ] || continue
+    pane=${line%% *} rest=${line#* }
+    agent=${rest%% *} state=${rest#* }
+    case $agent in
+      claude) claude_restart_pane "$pane $state" & ;;
+      codex) codex_restart_pane "$pane $state" & ;;
+      -) [ "$pane" = "$HERDR_PANE_ID" ] || shell_reload_pane "$pane" & ;;
+      *) echo "$pane ($agent): skipped, $agent running" ;;
+    esac
+  done
+  claude_respawn_all_bg
+  wait
+} 2>&1 | update_report
