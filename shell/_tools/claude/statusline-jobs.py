@@ -14,6 +14,9 @@
 # does not come back, so a wakeup counts only when scheduled after
 # <started_ms>, when this process started.
 #
+# With --jobs it prints instead the live cron jobs as JSON, each as CronCreate
+# got it (cron, prompt, recurring), for ccupdate to have them made again.
+#
 # One-shot jobs end at their run; recurring ones expire 30 days after they were
 # created. The scheduler moves each job by a fixed offset of its own, which
 # CronCreate's nextFireAt already includes; the later runs keep that offset. A
@@ -86,7 +89,7 @@ def stamp(ts):
     return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
 
 
-def main(path, started):
+def main(path, started, dump=False):
     now = time.time()
     uses, results = {}, []
     with open(path, encoding="utf-8") as f:
@@ -115,7 +118,7 @@ def main(path, started):
         if name == "ScheduleWakeup" and t < started:
             continue
         if name == "CronCreate" and r.get("id"):
-            jobs[r["id"]] = (args.get("cron", ""), r.get("recurring", True), r.get("nextFireAt", 0) / 1000, t)
+            jobs[r["id"]] = (args.get("cron", ""), r.get("recurring", True), r.get("nextFireAt", 0) / 1000, t, args)
         elif name == "CronDelete":
             jobs.pop(r.get("id"), None)
         elif name == "CronList" and isinstance(r.get("jobs"), list):
@@ -124,14 +127,16 @@ def main(path, started):
         elif name == "ScheduleWakeup":
             wake = 0 if r.get("stopped") else r.get("scheduledFor", 0) / 1000
 
-    runs = []
-    for cron, recurring, first, created in jobs.values():
+    runs, live = [], []
+    for cron, recurring, first, created, args in jobs.values():
         if not recurring:
             if first > now:
                 runs.append(first)
+                live.append(args)
             continue
         if now >= created + EXPIRY:
             continue
+        live.append(args)
         if first > now:
             runs.append(first)
             continue
@@ -144,9 +149,12 @@ def main(path, started):
             nxt = None
         runs.append(min(nxt.timestamp() + offset, created + EXPIRY) if nxt else created + EXPIRY)
 
+    if dump:
+        print(json.dumps(live, ensure_ascii=False))
+        return
     loop = int(wake) if wake and wake + GRACE > now else 0
     print(loop, int(min(runs)) if runs else 0, len(runs))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], int(sys.argv[2]) / 1000)
+    main(sys.argv[1], int(sys.argv[2]) / 1000, "--jobs" in sys.argv[3:])

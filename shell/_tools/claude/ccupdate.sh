@@ -13,9 +13,10 @@
 # A session is left alone when it is already on the installed version (unless
 # -a), when herdr or Claude Code says it is not idle (a shell it started in the
 # background counts: exiting would kill it), when its prompt holds a
-# draft (the /exit would be sent along with it), when it has cron jobs or a
-# /loop waiting (neither comes back on resume), or when it is the pane this
-# runs in. A session in a worktree keeps it: ccupdate answers "Keep worktree"
+# draft (the /exit would be sent along with it), when a /loop is waiting or a
+# cron job is due within 3 minutes (neither comes back on resume), or when it
+# is the pane this runs in. A session with cron jobs is restarted, and once
+# back it is asked to make them again, as they were. A session in a worktree keeps it: ccupdate answers "Keep worktree"
 # on the way out. Background sessions (claude --bg) are respawned too.
 #
 # hdupdate (shell/_tools/herdr/hdupdate.sh) sources this file for its Claude
@@ -25,11 +26,33 @@
 # not from herdr: herdr's agent_session can lag behind a pane that resumed or
 # switched sessions, and resuming that id brings back the wrong conversation.
 
-# The prompt is empty when the line after the last "❯" is the box's bottom rule.
+# The prompt is empty when the line after the last "❯" is the box's bottom rule
+# (one line, no more) and holds nothing typed: Claude Code may show a
+# suggestion of its own there, dimmed, which /exit replaces as typing does;
+# typed text is not dimmed. So: the first non-blank character after "❯" is
+# either dimmed or missing (empty), or not (a draft).
 prompt_is_empty() {
-  "$herdr" pane read --source visible "$1" 2>/dev/null |
-    awk '/^❯/ { prompt = $0; getline next_line; last = prompt "\n" next_line }
-         END { split(last, l, "\n"); exit !(l[1] ~ /^❯[[:space:]]*$/ && l[2] ~ /^─/) }'
+  "$herdr" pane read --source visible --ansi "$1" 2>/dev/null |
+    perl -CS -e '
+      my @l = <STDIN>; my $i;
+      for (0 .. $#l) { $i = $_ if $l[$_] =~ /^(?:\e\[[0-9;]*m)*\x{276F}/ }
+      exit 1 unless defined $i;
+      (my $next = $l[$i + 1] // "") =~ s/\e\[[0-9;]*m//g;
+      exit 1 unless $next =~ /^\x{2500}/;
+      $_ = $l[$i]; s/^.*?\x{276F}//;
+      my $dim = 0;
+      while (/\G(?:\e\[([0-9;]*)m|(\s)|(.))/gc) {
+        if (defined $1) {
+          my @p = split /;/, ($1 eq "" ? "0" : $1);
+          while (@p) {
+            my $x = shift @p;
+            if ($x == 38 || $x == 48) { my $m = shift @p; splice @p, 0, ($m == 5 ? 1 : 3) }
+            elsif ($x == 0 || $x == 22) { $dim = 0 }
+            elsif ($x == 2) { $dim = 1 }
+          }
+        } elsif (defined $3) { exit($dim ? 0 : 1) }
+      }
+      exit 0'
 }
 
 # /exit in a worktree session opens "Exiting worktree session" with the cursor
@@ -41,17 +64,18 @@ keep_worktree_asked() {
 # /exit in a session with cron jobs (CronCreate) opens "Background work is
 # running" with the cursor on "1. Exit and stop tasks". Stopping them loses
 # them: they live in the process only, and `claude --resume` does not bring
-# them back (the Infra session's hourly check, 24/11). Such a session is
-# skipped before the /exit; this catches one whose jobs that check missed.
+# them back (the Infra session's hourly check, 24/11). So ccupdate takes them
+# from the transcript first, and has the session make them again once back.
 stop_tasks_asked() {
   "$herdr" pane read --source visible "$1" 2>/dev/null | grep -q '❯ 1\. Exit and stop tasks'
 }
 
 # What a session has scheduled, from its transcript: "<loop> <cron> <jobs>",
 # as statusline-jobs.py prints it.
+# With --jobs, the cron jobs themselves, as JSON.
 claude_scheduled() {
   python3 -I ~/.dotfiles/shell/_tools/claude/statusline-jobs.py \
-    "$1" "$(jq -r '.startedAt // 0' "$2")" 2>/dev/null
+    "$1" "$(jq -r '.startedAt // 0' "$2")" "${@:3}" 2>/dev/null
 }
 
 claude_pid() {
@@ -72,7 +96,7 @@ wait_until() {
 # part is waiting for a session to exit and come back, and the sessions do not
 # wait on each other.
 claude_restart_pane() {
-  local line=$1 pane state pid reg id cwd transcript started now version name label i
+  local line=$1 pane state pid reg id cwd transcript started now version name label i crons=
   local -a args argv
   pane=${line%% *} state=${line#* }
   [ "$pane" = "$HERDR_PANE_ID" ] && { echo "$pane: skipped, this pane"; return; }
@@ -113,14 +137,20 @@ claude_restart_pane() {
   # snapshot.
   pgrep -qP "$pid" -f shell-snapshots &&
     { echo "$label: skipped, a command it started is still running"; return; }
-  [ "$state" = idle ] && [ "$(jq -r .status "$reg")" = idle ] ||
-    { echo "$label: skipped, working"; return; }
+  # herdr says "done" for a session that finished a turn nobody has looked at
+  # yet: as idle as "idle".
+  local cc_status=$(jq -r .status "$reg")
+  [[ $state == (idle|done) && $cc_status == idle ]] ||
+    { echo "$label: skipped, working (herdr: $state, Claude Code: $cc_status)"; return; }
   # Neither a /loop's next wakeup nor a cron job comes back on resume.
   if (( ${#transcript} )); then
-    local loop jobs
-    read -r loop _ jobs < <(claude_scheduled "$transcript" "$reg")
+    local loop cron jobs
+    read -r loop cron jobs < <(claude_scheduled "$transcript" "$reg")
     (( loop )) && { echo "$label: skipped, a /loop is waiting"; return; }
-    (( jobs )) && { echo "$label: skipped, it has cron jobs: a restart would lose them"; return; }
+    (( jobs && cron && cron - EPOCHSECONDS < 180 )) &&
+      { echo "$label: skipped, a cron job of its own runs in under 3 minutes"; return; }
+    (( jobs )) && crons=$(claude_scheduled "$transcript" "$reg" --jobs)
+    [[ $crons == '['*']' && $crons != '[]' ]] || crons=''
   fi
   prompt_is_empty "$pane" || { echo "$label: skipped, prompt has a draft"; return; }
 
@@ -138,32 +168,43 @@ claude_restart_pane() {
   done
 
   if (( dry )); then
-    echo "$label: would restart $version -> $claude_latest in ${cwd/#$HOME/~}"
+    echo "$label: would restart $version -> $claude_latest in ${cwd/#$HOME/~}${crons:+, then have it make its $(jq length <<<"$crons") cron job(s) again}"
     return
   fi
 
   "$herdr" pane run "$pane" "/exit" >/dev/null
-  # On the way out a session in a worktree asks whether to keep it: keep it,
-  # the cursor is on it. One that asks to stop cron jobs stays, Esc.
-  wait_until "! kill -0 $pid 2>/dev/null || stop_tasks_asked $pane || keep_worktree_asked $pane"
-  if kill -0 $pid 2>/dev/null && stop_tasks_asked "$pane"; then
-    "$herdr" pane send-keys "$pane" esc >/dev/null
-    sleep 1
-    if stop_tasks_asked "$pane"; then
-      echo "$label: skipped, it has cron jobs, and it still asks whether to stop them: answer it by hand"
-    else
-      echo "$label: skipped, it has cron jobs: a restart would lose them"
+  # On the way out a session may ask to stop its cron jobs (yes, when we have
+  # them to make again), then, in a worktree, whether to keep it (keep it);
+  # each with the cursor on that answer. Cron jobs not in hand: Esc, it stays.
+  for i in 1 2; do
+    wait_until "! kill -0 $pid 2>/dev/null || stop_tasks_asked $pane || keep_worktree_asked $pane" || break
+    kill -0 $pid 2>/dev/null || break
+    if stop_tasks_asked "$pane" && [ -z "$crons" ]; then
+      "$herdr" pane send-keys "$pane" esc >/dev/null
+      sleep 1
+      if stop_tasks_asked "$pane"; then
+        echo "$label: skipped, it has cron jobs ccupdate could not read, and still asks whether to stop them: answer it by hand"
+      else
+        echo "$label: skipped, it has cron jobs ccupdate could not read"
+      fi
+      return
     fi
-    return
-  fi
-  kill -0 $pid 2>/dev/null && keep_worktree_asked "$pane" &&
     "$herdr" pane send-keys "$pane" enter >/dev/null
+    sleep 1
+  done
   wait_until "! kill -0 $pid 2>/dev/null" || { echo "$label: did not exit, left as it was"; return; }
 
   # A subshell, so the pane's shell stays in its own folder.
   "$herdr" pane run "$pane" "(cd ${(q)cwd} && claude ${(j: :)${(@q)args}} --resume $id)" >/dev/null
   if wait_until '[ "$(jq -r .sessionId ~/.claude/sessions/$(claude_pid $pane).json 2>/dev/null)" = "$id" ]'; then
-    echo "$label: restarted $version -> $claude_latest"
+    if [ -z "$crons" ]; then
+      echo "$label: restarted $version -> $claude_latest"
+    elif wait_until "prompt_is_empty $pane" &&
+      "$herdr" pane run "$pane" "ccupdate restarted this session onto Claude Code $claude_latest, which stopped its cron jobs. Run CronList; then, with CronCreate, make again each job below that it does not list, with the same cron, prompt and recurring, and nothing else; then say in one line what is scheduled. Jobs: $(jq -c . <<<"$crons")" >/dev/null; then
+      echo "$label: restarted $version -> $claude_latest, asked to make its $(jq length <<<"$crons") cron job(s) again"
+    else
+      echo "$label: restarted $version -> $claude_latest, but its cron jobs could not be asked for again: they are stopped" >&2
+    fi
   else
     echo "$label: exited but did not come back; resume it with: claude --resume $id" >&2
   fi
@@ -220,6 +261,7 @@ update_report() {
   while IFS= read -r line; do
     print -r -- "$line"
     case $line in
+      *"could not be asked"*) failed+=("$line") ;;
       *": restarted "*|*": respawned "*|*": shell reloaded") done+=("$line") ;;
       *": would "*) (( would++ )) ;;
       *": already on "*) (( same++ )) ;;

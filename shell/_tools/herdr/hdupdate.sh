@@ -164,7 +164,7 @@ codex_restart_pane() {
   label="$pane (codex${id:+ ${id[1,8]}})"
 
   (( all )) || [ "$version" != "$codex_latest" ] || { echo "$label: already on $version"; return; }
-  [ "$state" = idle ] || { echo "$label: skipped, working"; return; }
+  [[ $state == (idle|done) ]] || { echo "$label: skipped, working (herdr: $state)"; return; }
   codex_prompt_is_empty "$pane" || { echo "$label: skipped, prompt has a draft"; return; }
 
   # The folder the session works in, as Codex recorded it; else the process's.
