@@ -53,7 +53,7 @@ My dotfiles :)
 
 7. The Herdr desktop app (herdr-core, which Herdr Mobile also reaches):
    `terminal/herdr-app/install.sh` links its keys (the herdr TUI's, with a
-   `ctrl-a` prefix popup), the manjuu theme and a pane header that marks panes
+   `ctrl-a` prefix popup), the manjuu and shiba themes and a pane header that marks panes
    on other machines, and builds the Ctrl+Tab helper that shows and hides the
    app. Start herdr-core from the app on the machine's own screen, as with
    herdr: what it can reach in Downloads follows the app that started it.

@@ -5,7 +5,7 @@
 # (herdr-toggle.swift), started at login.
 #
 # Linked, so a change here is live: keys.json, AGENTS.local.md, the prefix and
-# machine-pane mods, the manjuu theme. Not linked, because the app writes them
+# machine-pane mods, the manjuu and shiba themes. Not linked, because the app writes them
 # itself: layouts/personal.json is copied only when there is none (the app
 # keeps sizes and clicks in it, and machine-pane rewrites its focus colour),
 # and settings.json only gets its theme set. A real file in the way is kept
@@ -24,7 +24,7 @@ link "$here/keys.json" "$app/keys.json"
 link "$here/AGENTS.local.md" "$app/AGENTS.local.md"
 for f in main.js mod.json; do link "$here/mods/prefix/$f" "$app/mods/prefix/$f"; done
 for f in main.js mod.json remote.svg; do link "$here/mods/machine-pane/$f" "$app/mods/machine-pane/$f"; done
-link "$here/themes/manjuu.json" "$app/themes/manjuu.json"
+for t in manjuu shiba; do link "$here/themes/$t.json" "$app/themes/$t.json"; done
 [ -e "$app/layouts/personal.json" ] || cp "$here/layouts/personal.json" "$app/layouts/personal.json"
 
 settings="$app/settings.json"
