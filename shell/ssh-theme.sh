@@ -67,6 +67,9 @@ _ssh_theme_flavour() {
     gruvbox-soft)  echo "32302f:ebdbb2" ;;
     # Catppuccin's pastels rotated warm; matches ~/.tmux.conf.local
     foxpuccin)     echo "1c1612:f3e5da" ;;
+    # A black-and-tan shiba inu: near-black coat, cream text. The Herdr
+    # pane header frames it in dark yellow (terminal/herdr-app/mods/machine-pane).
+    shiba)         echo "151210:f3e3c8" ;;
     # The iTerm profile's own colours, under the name of the profile. Only
     # worth declaring on the machine that already opens on them: it buys the
     # host a name to announce rather than a new look, and pins the restore

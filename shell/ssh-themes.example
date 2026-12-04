@@ -7,7 +7,7 @@
 # hostname ssh resolves it to. First match wins. Colours are a flavour name --
 # Catppuccin (latte, frappe, macchiato, mocha), Gruvbox dark (gruvbox,
 # gruvbox-hard, gruvbox-soft), foxpuccin, the warm pastel palette this
-# machine's tmux uses, or manjuu, the iTerm profile's own colours -- or six
+# machine's tmux uses, shiba, a black-and-tan near-black, or manjuu, the iTerm profile's own colours -- or six
 # hex digits with NO leading '#', since '#' starts a comment. A host with no line here is left alone: the terminal
 # keeps whatever background it already has.
 
