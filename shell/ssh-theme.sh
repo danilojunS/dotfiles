@@ -200,12 +200,28 @@ _ssh_theme_send() {
   fi
 }
 
-# OSC 11 is the background, OSC 10 the foreground. Both are the standard xterm
-# codes, so this is not iTerm-specific.
+# The cursor colour for a theme background: picked by hand for the flavours
+# that have one (the same bright colour the Herdr pane header frames them in),
+# else the foreground, so the window's own cursor colour (made for its own
+# background) never shows on another machine's. Empty when there is neither.
+_ssh_theme_cursor() {
+  case "$1" in
+    1e1e2e|1E1E2E) echo "f5c2e7" ;;  # mocha: Catppuccin pink
+    151210)        echo "b8961c" ;;  # shiba: dark yellow
+    121212)        echo "bbbbbb" ;;  # manjuu: Ghostty's cursor-color
+    *)             echo "$2" ;;
+  esac
+}
+
+# OSC 11 is the background, OSC 10 the foreground, OSC 12 the cursor. All are
+# the standard xterm codes, so this is not iTerm-specific.
 _ssh_theme_apply() {
-  local bg="$1" fg="$2"
-  [ -n "$fg" ] && _ssh_theme_send "11;#$bg" "10;#$fg" && return 0
-  _ssh_theme_send "11;#$bg"
+  local bg="$1" fg="$2" cursor
+  cursor=$(_ssh_theme_cursor "$bg" "$fg")
+  set -- "11;#$bg"
+  [ -n "$fg" ] && set -- "$@" "10;#$fg"
+  [ -n "$cursor" ] && set -- "$@" "12;#$cursor"
+  _ssh_theme_send "$@"
 }
 
 # Put the colours back. OSC 111/110 mean "reset to the profile's own value", so
@@ -232,9 +248,9 @@ _ssh_theme_reset() {
   fi
 
   if [ "$had_fg" = 1 ]; then
-    _ssh_theme_send "111" "110" "1337;SetColors=bg=default" "1337;SetColors=fg=default"
+    _ssh_theme_send "111" "110" "112" "1337;SetColors=bg=default" "1337;SetColors=fg=default"
   else
-    _ssh_theme_send "111" "1337;SetColors=bg=default"
+    _ssh_theme_send "111" "112" "1337;SetColors=bg=default"
   fi
 }
 
@@ -505,8 +521,10 @@ _ssh_theme_announce() {
   # subshell ends, and _ssh_theme_unannounce would take the colour back off.
   if [ -n "$HC_TERMINAL_ID" ]; then
     /bin/sh -c 'for d in 0.4 1.5; do sleep $d
-      if [ -n "$1" ]; then printf "\033]11;#%s\007\033]10;#%s\007" "$0" "$1"; else printf "\033]11;#%s\007" "$0"; fi
-    done > /dev/tty 2>/dev/null' "$bg" "$fg" &!
+      printf "\033]11;#%s\007" "$0"
+      [ -n "$1" ] && printf "\033]10;#%s\007" "$1"
+      [ -n "$2" ] && printf "\033]12;#%s\007" "$2"
+    done > /dev/tty 2>/dev/null' "$bg" "$fg" "$(_ssh_theme_cursor "$bg" "$fg")" &!
     # And at every prompt, for a pane made in a tab nobody was looking at.
     if [ -n "$ZSH_VERSION" ]; then
       autoload -Uz add-zsh-hook
