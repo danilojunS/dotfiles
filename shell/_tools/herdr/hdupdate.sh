@@ -59,7 +59,7 @@ machine_update() {
     "zsh ~/.dotfiles/shell/_tools/herdr/hdupdate.sh --raw ${local_flags[*]} 2>&1")
   code=$?
   # A pane's line as its address there (mini/t3), any other line under its name.
-  print -r -- "$out" | perl -pe "s{^(?=(?:t\\w+|bg) )}{$m/} or s{^(?=.)}{$m: }"
+  print -r -- "$out" | perl -pe "s{^(?=(?:t\\w+|bg)[ :])}{$m/} or s{^(?=.)}{$m: }"
   (( code == 0 )) || echo "$m (machine): hdupdate failed, exit $code"
 }
 
