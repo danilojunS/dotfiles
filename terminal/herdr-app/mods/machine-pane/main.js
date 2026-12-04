@@ -91,8 +91,12 @@ function remoteOf(p, cx) {
 // colour for every pane, in the layout (pane.focus.color), so the focused
 // pane's header sets it there whenever focus moves to another machine, and
 // puts the layout's own colour back for this computer.
+// Compared against the layout's own colour every time, never against one
+// remembered here: the layout changes under a header (the app reloads it,
+// another pane's header sets it), and a remembered colour then skipped the
+// change, leaving a machine's frame on this computer's panes or the other
+// way round.
 const LOCAL_FOCUS = "accent";
-let focusColour = null;
 
 function focusPath(node, path = []) {
   if (!node || typeof node !== "object") return null;
@@ -105,12 +109,10 @@ function focusPath(node, path = []) {
 }
 
 function followFocus(colour) {
-  if (colour === focusColour) return;
   const tree = layout();
   const path = focusPath(tree);
   if (!path) return;
   const focus = path.reduce((n, k) => n[k], tree);
-  focusColour = colour;
   if (focus.color === colour) return;
   const copy = JSON.parse(JSON.stringify(tree));
   path.reduce((n, k) => n[k], copy).color = colour;
