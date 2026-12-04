@@ -290,8 +290,23 @@ _ssh_theme_interactive() {
   return 0
 }
 
+# Inside the Herdr app, also tell it which machine the pane is on, as labels on
+# the pane's terminal: the pane header mod (~/.config/herdr-app/mods/machine-pane)
+# then paints itself in the host's colours with the host's name, on top of the
+# background repaint above. HC_TERMINAL_ID is set in every
+# terminal herdr-core runs; anywhere else this is a no-op.
+_ssh_theme_label() {
+  [ -n "$HC_TERMINAL_ID" ] && command -v hc >/dev/null 2>&1 || return 0
+  hc label "$HC_TERMINAL_ID" "remote.host=$1" "remote.bg=$2" "remote.fg=$3" >/dev/null 2>&1
+}
+
+_ssh_theme_unlabel() {
+  [ -n "$HC_TERMINAL_ID" ] && command -v hc >/dev/null 2>&1 || return 0
+  hc label "$HC_TERMINAL_ID" "remote.host=" "remote.bg=" "remote.fg=" >/dev/null 2>&1
+}
+
 ssh() {
-  local names name spec bg fg had_fg ret
+  local names name spec bg fg had_fg ret labelled
 
   # Bail out before forking anything: no map, no tty to paint, or switched off.
   if [ "$#" -eq 0 ] || [ -n "$DOTFILES_NO_SSH_THEME" ] || [ ! -t 1 ] ||
@@ -307,11 +322,16 @@ ssh() {
   [ -n "$names" ] || { command ssh "$@"; return; }
 
   spec=""
+  labelled=0
   if _ssh_theme_interactive "${names%% *}" "$@"; then
     for name in "${names%% *}" "${names#* }"; do
       spec=$(_ssh_theme_match "$name")
       [ -n "$spec" ] && break
     done
+    # Every interactive session is marked, themed or not: being on another
+    # machine is the point, the colour only says which one.
+    _ssh_theme_label "${names%% *}" "${spec%%:*}" "${spec#*:}"
+    labelled=1
   fi
 
   if [ -n "$spec" ]; then
@@ -334,6 +354,7 @@ ssh() {
   fi
 
   [ -n "$spec" ] && _ssh_theme_reset "$had_fg"
+  [ "$labelled" = 1 ] && _ssh_theme_unlabel
   return $ret
 }
 
@@ -437,6 +458,12 @@ _ssh_theme_unannounce() {
   fi
 }
 
+# Paint this host's colours again (the Herdr app's precmd hook, set below).
+_ssh_theme_repaint() {
+  [ -n "$_SSH_THEME_SELF" ] || return 0
+  _ssh_theme_apply "${_SSH_THEME_SELF%%:*}" "${_SSH_THEME_SELF#*:}"
+}
+
 _ssh_theme_announce() {
   local spec bg fg remote=0
 
@@ -467,6 +494,22 @@ _ssh_theme_announce() {
 
   _ssh_theme_apply "$bg" "$fg"
   export _SSH_THEME_SELF="$spec"
+
+  # The Herdr app drops colours a terminal sends before the app is showing
+  # it, and a new pane on another machine (a remote space) starts its shell
+  # before that. So inside herdr-core, send them again a moment later. A
+  # separate sh rather than a zsh subshell: zsh runs zshexit hooks when a
+  # subshell ends, and _ssh_theme_unannounce would take the colour back off.
+  if [ -n "$HC_TERMINAL_ID" ]; then
+    /bin/sh -c 'for d in 0.4 1.5; do sleep $d
+      if [ -n "$1" ]; then printf "\033]11;#%s\007\033]10;#%s\007" "$0" "$1"; else printf "\033]11;#%s\007" "$0"; fi
+    done > /dev/tty 2>/dev/null' "$bg" "$fg" &!
+    # And at every prompt, for a pane made in a tab nobody was looking at.
+    if [ -n "$ZSH_VERSION" ]; then
+      autoload -Uz add-zsh-hook
+      add-zsh-hook precmd _ssh_theme_repaint
+    fi
+  fi
 
   # Only a session that ends with the window still standing has a colour to
   # hand back. A local shell exits with the window, and registering the hook
