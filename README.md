@@ -50,3 +50,10 @@ My dotfiles :)
    `~/.config/herdr/config.local.toml` if there is one.
 
 6. Claude Code's status line: `shell/_tools/claude/install.sh`.
+
+7. The Herdr desktop app (herdr-core, which Herdr Mobile also reaches):
+   `terminal/herdr-app/install.sh` links its keys (the herdr TUI's, with a
+   `ctrl-a` prefix popup), the manjuu theme and a pane header that marks panes
+   on other machines, and builds the Ctrl+Tab helper that shows and hides the
+   app. Start herdr-core from the app on the machine's own screen, as with
+   herdr: what it can reach in Downloads follows the app that started it.

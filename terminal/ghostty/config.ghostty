@@ -79,9 +79,8 @@ shell-integration-features = no-cursor,ssh-terminfo,ssh-env
 # Both Option keys are Meta, as in iTerm.
 macos-option-as-alt = true
 
-# Ctrl+Tab shows or hides Ghostty from anywhere, iTerm's hotkey. A global key
-# needs Accessibility (System Settings > Privacy & Security > Accessibility).
-keybind = global:ctrl+tab=toggle_visibility
+# Ctrl+Tab shows or hides the Herdr app now (terminal/herdr-app/herdr-toggle.swift),
+# so Ghostty no longer takes it: a global key here would swallow it first.
 
 # The iTerm profile's own key map: line and word moves the shell and Claude
 # Code read the readline way.
