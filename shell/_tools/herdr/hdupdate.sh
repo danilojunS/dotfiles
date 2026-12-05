@@ -15,11 +15,15 @@
 #     -n     skip the updates, only say what would be done
 #     -a     restart Claude Code and Codex sessions already on the installed
 #            version too, e.g. so they pick up changed hooks or settings
-#     --all  every machine, not just this one: this one, then each machine
-#            in `hc machine ls` (mini, fox), each running its own hdupdate
-#            with the same flags, all at once, summed up together here. A
+#     --all  every machine this one reaches, not just this one: this one, then
+#            each machine in its `hc machine ls` (from the MBP: mini, fox,
+#            zeph), each running its own hdupdate with the same flags,
+#            hdupdate.ps1 on Windows, all at once, summed up together here. A
 #            machine is left out when its hdupdate differs from this one's
 #            (pull its dotfiles first), or when it is not connected.
+#
+# It also has the Herdr app reload what a pull changed in its mods, themes and
+# keys.json (see app_links_refresh below).
 #
 # The rules ccupdate keeps for Claude Code hold for Codex too: a session is
 # restarted only when idle, with an empty prompt (the /quit would go out with a
@@ -50,6 +54,7 @@ hdupdate_files=(shell/_tools/herdr/hdupdate.sh shell/_tools/claude/ccupdate.sh s
 
 machine_update() {
   local m=$1 ours theirs out code
+  hc exec --on "$m" /bin/sh -c : >/dev/null 2>&1 || { machine_update_windows "$m"; return; }
   ours=$(cd "$here/../../.." && command cat $hdupdate_files | shasum | cut -c1-12)
   theirs=$(hc exec --on "$m" /bin/sh -c "cd .dotfiles && cat $hdupdate_files" 2>/dev/null | shasum | cut -c1-12)
   [ "$ours" = "$theirs" ] ||
@@ -59,6 +64,32 @@ machine_update() {
     "zsh ~/.dotfiles/shell/_tools/herdr/hdupdate.sh --raw ${local_flags[*]} 2>&1")
   code=$?
   # A pane's line as its address there (mini/t3), any other line under its name.
+  print -r -- "$out" | perl -pe "s{^(?=(?:t\\w+|bg)[ :])}{$m/} or s{^(?=.)}{$m: }"
+  (( code == 0 )) || echo "$m (machine): hdupdate failed, exit $code"
+}
+
+# A machine with no /bin/sh is Windows (zeph): it runs hdupdate.ps1, under the
+# same rule. Its checkout may have CRLF, so both sides hash without it.
+hdupdate_win_files=(shell/_tools/herdr/hdupdate.ps1 shell/_tools/claude/statusline-jobs.py)
+
+machine_update_windows() {
+  local m=$1 ours theirs out code
+  ours=$(cd "$here/../../.." && command cat $hdupdate_win_files | tr -d '\r' | shasum | cut -c1-12)
+  theirs=$(hc exec --on "$m" pwsh -NoProfile -Command "
+    \$b = [Collections.Generic.List[byte]]::new()
+    foreach (\$f in '${(j:',':)hdupdate_win_files}') {
+      \$b.AddRange([byte[]]([IO.File]::ReadAllBytes((Join-Path \$HOME \".dotfiles/\$f\")) | Where-Object { \$_ -ne 13 }))
+    }
+    (-join ([Security.Cryptography.SHA1]::HashData(\$b.ToArray()) | ForEach-Object { \$_.ToString('x2') })).Substring(0, 12)
+  " 2>/dev/null | tr -d '\r\n')
+  if [ -z "$theirs" ]; then
+    echo "$m (machine): skipped, no /bin/sh and no pwsh to run hdupdate with"; return
+  fi
+  [ "$ours" = "$theirs" ] ||
+    { echo "$m (machine): skipped, its hdupdate differs from this one's: pull its dotfiles first"; return; }
+  out=$(hc exec --on "$m" --timeout 600 pwsh -NoProfile -Command \
+    "& (Join-Path \$HOME '.dotfiles/shell/_tools/herdr/hdupdate.ps1') --raw ${local_flags[*]} 2>&1" | tr -d '\r')
+  code=$?
   print -r -- "$out" | perl -pe "s{^(?=(?:t\\w+|bg)[ :])}{$m/} or s{^(?=.)}{$m: }"
   (( code == 0 )) || echo "$m (machine): hdupdate failed, exit $code"
 }
@@ -244,10 +275,33 @@ codex_restart_pane() {
   fi
 }
 
+# --- The Herdr app -------------------------------------------------------------
+
+# The app reloads a mod, theme or keys.json when a file in its folder changes,
+# but terminal/herdr-app/install.sh links those into this repo: a pull changes
+# what a link points to, never the link, so the running app kept the old mod.
+# A link older than its target is made again, which the app does see.
+app_links_refresh() {
+  zmodload -F zsh/stat b:zstat
+  local app=${HERDR_APP_HOME:-$HOME/.config/herdr-app} repo=${here:h:h:h}/terminal/herdr-app
+  local link target
+  for link in $app/**/*(N@); do
+    target=$(readlink "$link")
+    [[ $target == $repo/* && -e $target ]] || continue
+    (( $(zstat +mtime "$target") > $(zstat -L +mtime "$link") )) || continue
+    if (( dry )); then
+      echo "herdr-app: ${link#$app/} would be reloaded"
+    else
+      ln -sfn "$target" "$link" && echo "herdr-app: ${link#$app/} reloaded"
+    fi
+  done
+}
+
 # --- All panes -----------------------------------------------------------------
 
 panes=("${(@f)$(hc_terminals)}")
 {
+  app_links_refresh
   for line in "${panes[@]}"; do
     [ -n "$line" ] || continue
     pane=${line%% *} rest=${line#* }

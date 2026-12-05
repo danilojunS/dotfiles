@@ -370,6 +370,44 @@ $lib = {
 }
 
 $work = @()
+
+# The Herdr app's mods, themes and keys.json are copies here, not links into
+# this repo (git writes no symlinks on this machine), so a pull never reaches
+# them. Some copies are changed by hand for Windows (keys.json's ctrl keys, the
+# prefix mod's Git bash), so a copy is replaced only while it is still what an
+# earlier run wrote, as recorded in herdr-app-copies.json; one changed here is
+# left alone and named. The app reloads a replaced copy. Only files already
+# copied in; CRLF is ignored and dropped.
+$appHome = $env:HERDR_APP_HOME ?? (Join-Path $HOME '.config\herdr-app')
+$appRepo = (Resolve-Path (Join-Path $here '..\..\..\terminal\herdr-app')).Path
+$copiesFile = Join-Path $env:LOCALAPPDATA 'dotfiles\herdr-app-copies.json'
+$copies = @{}
+if (Test-Path $copiesFile) { (Get-Content -Raw $copiesFile | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $copies[$_.Name] = $_.Value } }
+$sha = { param([byte[]]$b) -join ([Security.Cryptography.SHA1]::HashData($b) | ForEach-Object { $_.ToString('x2') }) }
+$appFiles = @('keys.json', 'AGENTS.local.md') |
+  ForEach-Object { Get-Item (Join-Path $appRepo $_) -ErrorAction SilentlyContinue }
+$appFiles += Get-ChildItem (Join-Path $appRepo 'mods'), (Join-Path $appRepo 'themes') -File -Recurse -ErrorAction SilentlyContinue
+foreach ($f in $appFiles) {
+  $rel = [IO.Path]::GetRelativePath($appRepo, $f.FullName) -replace '\\', '/'
+  $dest = Join-Path $appHome $rel
+  if (-not (Test-Path $dest -PathType Leaf)) { continue }
+  $new = [byte[]]([IO.File]::ReadAllBytes($f.FullName) | Where-Object { $_ -ne 13 })
+  $old = [byte[]]([IO.File]::ReadAllBytes($dest) | Where-Object { $_ -ne 13 })
+  if ([Linq.Enumerable]::SequenceEqual($new, $old)) { $copies[$rel] = & $sha $new; continue }
+  if ($copies[$rel] -ne (& $sha $old)) {
+    $work += @{ kind = 'note'; line = "herdr-app: $rel left alone: it differs from the repo, and is not what hdupdate last wrote" }
+    continue
+  }
+  if ($dry) { $work += @{ kind = 'note'; line = "herdr-app: $rel would be reloaded" }; continue }
+  [IO.File]::WriteAllBytes($dest, $new)
+  $copies[$rel] = & $sha $new
+  $work += @{ kind = 'note'; line = "herdr-app: $rel reloaded" }
+}
+if (-not $dry) {
+  $null = New-Item -ItemType Directory -Force (Split-Path $copiesFile)
+  $copies | ConvertTo-Json | Set-Content -Encoding utf8 $copiesFile
+}
+
 foreach ($t in (hc ls --json | ConvertFrom-Json).terminals) {
   if ($t.address -like '*/*') { continue }   # other machines' panes: their own hdupdate
   switch ($t.agent) {
