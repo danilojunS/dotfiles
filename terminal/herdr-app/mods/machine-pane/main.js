@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, theme, home, terminals, spaces, exec, layout } from "herdr";
+import { panes, props, run, theme, home, terminals, spaces, exec, hc, layout } from "herdr";
 
 // A copy of the shipped sheet-pane header that makes another machine obvious:
 // a pane on another machine gets a header in that host's colours and a badge
@@ -46,14 +46,46 @@ const machineColours = new Map();
 function resolveMachine(machine, cx) {
   if (machineColours.has(machine)) return;
   machineColours.set(machine, null);
-  cx.spawn(async (cx) => {
+  // This computer's ~/.ssh/themes first; where that can't be asked (Windows has
+  // no zsh), the machine's own theme, the one its shells paint themselves.
+  const ask = async (on, fn, ...args) => {
     try {
       const r = await exec("/bin/zsh", ["-c",
-        'source "$HOME/.dotfiles/shell/ssh-theme.sh" && _ssh_theme_target "$1"', "_", machine]);
+        `source "$HOME/.dotfiles/shell/ssh-theme.sh" && ${fn} "$@"`, "_", ...args], on ? { on } : undefined);
       const bg = r.stdout.trim().split(":")[0];
-      if (/^[0-9a-fA-F]{6}$/.test(bg)) machineColours.set(machine, colours(bg));
-    } catch (_) {}
+      return /^[0-9a-fA-F]{6}$/.test(bg) ? bg : null;
+    } catch (_) { return null; }
+  };
+  cx.spawn(async (cx) => {
+    const bg = await ask(null, "_ssh_theme_target", machine) ?? await ask(machine, "_ssh_theme_host_spec");
+    if (bg) machineColours.set(machine, colours(bg));
     cx.notify();
+  });
+}
+
+// A remote pane's background, text and cursor colours are the ones its shell
+// sent when it started (~/.dotfiles/shell/ssh-theme.sh). The app forgets them
+// when it restarts, and a pane at its prompt or running an agent sends none
+// again, so it shows the local theme's until a new prompt. The first time this
+// run of the app shows a remote pane, paint them again from its machine,
+// straight into the tty of the pane's shell; twice, as the shell does itself,
+// for an app that drops colours sent before it is showing the pane.
+const repainted = new Set();
+
+function repaint(address, machine, cx) {
+  if (!address || repainted.has(address)) return;
+  repainted.add(address);
+  cx.spawn(async (cx) => {
+    try {
+      const pid = JSON.parse((await hc(["get", address, "--json"])).stdout).pid;
+      if (!pid) return;
+      for (const wait of [300, 1500]) {
+        await cx.sleep(wait);
+        await exec("/bin/zsh", ["-c",
+          'source "$HOME/.dotfiles/shell/ssh-theme.sh" && _ssh_theme_paint_pid "$1"', "_", String(pid)],
+          { on: machine });
+      }
+    } catch (_) {}
   });
 }
 
@@ -82,6 +114,7 @@ function remoteOf(p, cx) {
   const machine = spaces().find(s => s.tabs.some(t => t.id === p.tab))?.machine;
   if (machine) {
     resolveMachine(machine, cx);
+    repaint(p.terminal, machine, cx);
     return { host: machine, ...(machineColours.get(machine) ?? UNTHEMED) };
   }
   return null;

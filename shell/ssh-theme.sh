@@ -477,6 +477,28 @@ _ssh_theme_unannounce() {
   fi
 }
 
+# Paint this host's colours into another terminal, the one shell pid $1 runs
+# on, from outside it. The Herdr app forgets the colours a pane's shell sent
+# when the app restarts, and a pane sitting at its prompt or running an agent
+# sends none again: terminal/herdr-app/mods/machine-pane calls this (through
+# `hc exec` on the pane's machine) for each remote pane it shows first.
+_ssh_theme_paint_pid() {
+  local spec bg fg cursor tty out
+  [ -n "$DOTFILES_NO_SSH_THEME$DOTFILES_NO_LOCAL_THEME" ] && return 0
+  spec=$(_ssh_theme_host_spec) || return 0
+  [ -n "$spec" ] || return 0
+  tty=$(ps -o tty= -p "$1" 2>/dev/null | tr -d ' ')
+  case "$tty" in ''|'?'*) return 1 ;; /dev/*) ;; *) tty=/dev/$tty ;; esac
+  [ -w "$tty" ] || return 1
+  bg="${spec%%:*}"
+  fg="${spec#*:}"
+  cursor=$(_ssh_theme_cursor "$bg" "$fg")
+  out=$(printf '\033]11;#%s\007' "$bg")
+  [ -n "$fg" ] && out="$out$(printf '\033]10;#%s\007' "$fg")"
+  [ -n "$cursor" ] && out="$out$(printf '\033]12;#%s\007' "$cursor")"
+  printf '%s' "$out" > "$tty"
+}
+
 # Paint this host's colours again (the Herdr app's precmd hook, set below).
 _ssh_theme_repaint() {
   [ -n "$_SSH_THEME_SELF" ] || return 0
