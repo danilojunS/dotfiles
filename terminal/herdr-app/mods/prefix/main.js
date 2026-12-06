@@ -21,7 +21,15 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, focused, panes, agents, hc, exec, home } from "herdr";
+import { run, props, closeOverlay, openOverlay, theme, focused, panes, agents, hc, exec, home, window as hostWindow } from "herdr";
+// On Windows there is no /bin/sh: Git's bash runs the helper commands, and the
+// app lives under AppData rather than ~/.local/bin.
+const WIN = hostWindow()?.platform === "windows";
+const SH = WIN ? "C:/Program Files/Git/bin/bash.exe" : "/bin/sh";
+const HERDR_APP = () => WIN
+  ? home().split(String.fromCharCode(92)).join("/") + "/AppData/Local/Programs/herdr-app/herdr-app.exe"
+  : `${home()}/.local/bin/herdr-app`;
+
 
 const ACTIONS = {
   "|": ["pane.split", { direction: "right" }],
@@ -149,8 +157,8 @@ export default class Prefix extends View {
       // pane.go starts from whatever holds the keyboard, which is this popup
       // until it closes. Start the move first (closing cancels calls not yet
       // started) and let it wait a moment for the popup to be gone.
-      const bin = `${home()}/.local/bin/herdr-app`;
-      exec("/bin/sh", ["-c", `sleep 0.08; exec "${bin}" do pane.go --direction ${action[1].direction}`])
+      const bin = HERDR_APP();
+      exec(SH, ["-c", `sleep 0.08; exec "${bin}" do pane.go --direction ${action[1].direction}`])
         .catch((err) => console.log("prefix: pane.go failed", String(err)));
       return this.close();
     }
@@ -197,9 +205,9 @@ export default class Prefix extends View {
   // Commands that act on the terminal holding the keyboard (copy, search) wait
   // for this popup to close first, as pane.go does.
   afterClose(...commands) {
-    const bin = `${home()}/.local/bin/herdr-app`;
+    const bin = HERDR_APP();
     const line = commands.map((c) => `"${bin}" do ${c}`).join("; ");
-    exec("/bin/sh", ["-c", `sleep 0.08; ${line}`]).catch((err) => console.log("prefix:", String(err)));
+    exec(SH, ["-c", `sleep 0.08; ${line}`]).catch((err) => console.log("prefix:", String(err)));
     this.close();
   }
 

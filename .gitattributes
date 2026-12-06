@@ -1,0 +1,7 @@
+# LF in every checkout, Windows included. Git for Windows checks text out with
+# CRLF by default, and a CRLF shell script cannot be sourced: zsh and bash read
+# the \r as part of each line. PowerShell and the Herdr app read LF fine.
+* text=auto eol=lf
+
+# Stored with CRLF and run as they are by AutoHotkey on Windows.
+*.ahk -text

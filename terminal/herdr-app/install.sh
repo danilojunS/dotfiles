@@ -5,11 +5,13 @@
 # (herdr-toggle.swift), started at login.
 #
 # Linked, so a change here is live: keys.json, AGENTS.local.md, the prefix and
-# machine-pane mods, the manjuu and shiba themes. Not linked, because the app writes them
-# itself: layouts/personal.json is copied only when there is none (the app
+# machine-pane mods, every theme in themes/. Not linked, because the app writes
+# them itself: layouts/personal.json is copied only when there is none (the app
 # keeps sizes and clicks in it, and machine-pane rewrites its focus colour),
-# and settings.json only gets its theme set. A real file in the way is kept
-# beside it as <name>.before-dotfiles.
+# and settings.json only gets its theme set: the machine's own, the first word
+# of ~/.ssh/host-theme (manjuu, mocha, ...), manjuu when that names no theme
+# here. A real file in the way is kept beside it as <name>.before-dotfiles.
+# windows/install.ps1 does the same on Windows, with copies.
 set -e
 here=${0:A:h}
 app=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
@@ -24,12 +26,14 @@ link "$here/keys.json" "$app/keys.json"
 link "$here/AGENTS.local.md" "$app/AGENTS.local.md"
 for f in main.js mod.json; do link "$here/mods/prefix/$f" "$app/mods/prefix/$f"; done
 for f in main.js mod.json remote.svg; do link "$here/mods/machine-pane/$f" "$app/mods/machine-pane/$f"; done
-for t in manjuu shiba; do link "$here/themes/$t.json" "$app/themes/$t.json"; done
+for t in "$here"/themes/*.json; do link "$t" "$app/themes/${t:t}"; done
 [ -e "$app/layouts/personal.json" ] || cp "$here/layouts/personal.json" "$app/layouts/personal.json"
 
 settings="$app/settings.json"
 [ -f "$settings" ] || echo '{}' > "$settings"
-jq '.theme = "manjuu"' "$settings" > "$settings.tmp" && mv "$settings.tmp" "$settings"
+theme=$(awk '!/^[[:space:]]*(#|$)/ { print $1; exit }' ~/.ssh/host-theme /etc/ssh/host-theme 2>/dev/null || true)
+[ -f "$here/themes/$theme.json" ] || theme=manjuu
+jq --arg t "$theme" '.theme = $t' "$settings" > "$settings.tmp" && mv "$settings.tmp" "$settings"
 
 # Show the layout now when the app is running; otherwise pick it in the app.
 herdr_app=$(whence -p herdr-app || echo "$HOME/.local/bin/herdr-app")

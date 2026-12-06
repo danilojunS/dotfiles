@@ -1,0 +1,182 @@
+{
+  "$schema": "https://raw.githubusercontent.com/JanDeDobbeleer/oh-my-posh/main/themes/schema.json",
+  "version": 4,
+  "palettes": {
+    "template": "{{ .Env.DOTFILES_THEME }}",
+    "list": {
+      "shiba": {
+        "base": "#151210",
+        "text": "#f3e3c8",
+        "accent": "#b8961c",
+        "path": "#d9bc5c",
+        "git": "#5e4f1c",
+        "python": "#8c7426",
+        "status": "#a0412d"
+      },
+      "manjuu": {
+        "base": "#121212",
+        "text": "#a0a0a0",
+        "accent": "#bbbbbb",
+        "path": "#8a8a8a",
+        "git": "#3a3a3a",
+        "python": "#5e5e5e",
+        "status": "#a0412d"
+      },
+      "foxpuccin": {
+        "base": "#1c1612",
+        "text": "#f3e5da",
+        "accent": "#fab387",
+        "path": "#f5c2a7",
+        "git": "#4a3a30",
+        "python": "#6a5040",
+        "status": "#a0412d"
+      },
+      "mocha": {
+        "base": "#1e1e2e",
+        "text": "#cdd6f4",
+        "accent": "#f5c2e7",
+        "path": "#cba6f7",
+        "git": "#45475a",
+        "python": "#585b70",
+        "status": "#a6334f"
+      },
+      "macchiato": {
+        "base": "#24273a",
+        "text": "#cad3f5",
+        "accent": "#f5bde6",
+        "path": "#c6a0f6",
+        "git": "#494d64",
+        "python": "#5b6078",
+        "status": "#a33a52"
+      },
+      "frappe": {
+        "base": "#303446",
+        "text": "#c6d0f5",
+        "accent": "#f4b8e4",
+        "path": "#ca9ee6",
+        "git": "#51576d",
+        "python": "#626880",
+        "status": "#a03c4a"
+      },
+      "latte": {
+        "base": "#eff1f5",
+        "text": "#4c4f69",
+        "accent": "#ea76cb",
+        "path": "#8839ef",
+        "git": "#ccd0da",
+        "python": "#bcc0cc",
+        "status": "#d20f39"
+      },
+      "gruvbox": {
+        "base": "#282828",
+        "text": "#ebdbb2",
+        "accent": "#fabd2f",
+        "path": "#fe8019",
+        "git": "#504945",
+        "python": "#665c54",
+        "status": "#9d0006"
+      },
+      "gruvbox-hard": {
+        "base": "#1d2021",
+        "text": "#ebdbb2",
+        "accent": "#fabd2f",
+        "path": "#fe8019",
+        "git": "#504945",
+        "python": "#665c54",
+        "status": "#9d0006"
+      },
+      "gruvbox-soft": {
+        "base": "#32302f",
+        "text": "#ebdbb2",
+        "accent": "#fabd2f",
+        "path": "#fe8019",
+        "git": "#504945",
+        "python": "#665c54",
+        "status": "#9d0006"
+      }
+    }
+  },
+  "palette": {
+    "base": "#121212",
+    "text": "#a0a0a0",
+    "accent": "#bbbbbb",
+    "path": "#8a8a8a",
+    "git": "#3a3a3a",
+    "python": "#5e5e5e",
+    "status": "#a0412d"
+  },
+  "blocks": [
+    {
+      "type": "prompt",
+      "alignment": "left",
+      "segments": [
+        {
+          "type": "root",
+          "style": "powerline",
+          "powerline_symbol": "",
+          "template": "  ",
+          "foreground": "p:base",
+          "background": "p:accent"
+        },
+        {
+          "type": "session",
+          "style": "powerline",
+          "powerline_symbol": "",
+          "template": " {{ .UserName }}@{{ .HostName }} ",
+          "foreground": "p:base",
+          "background": "p:text"
+        },
+        {
+          "type": "path",
+          "style": "powerline",
+          "powerline_symbol": "",
+          "template": " {{ .Path }} ",
+          "foreground": "p:base",
+          "background": "p:path",
+          "options": {
+            "folder_icon": "",
+            "folder_separator_icon": "  ",
+            "style": "full"
+          }
+        },
+        {
+          "type": "git",
+          "style": "powerline",
+          "powerline_symbol": "",
+          "template": " {{ .HEAD }} ",
+          "foreground": "p:text",
+          "background": "p:git"
+        },
+        {
+          "type": "python",
+          "style": "powerline",
+          "powerline_symbol": "",
+          "template": "  {{ if .Error }}{{ .Error }}{{ else }}{{ if .Venv }}{{ .Venv }} {{ end }}{{ .Full }}{{ end }} ",
+          "foreground": "p:text",
+          "background": "p:python"
+        },
+        {
+          "type": "status",
+          "style": "powerline",
+          "powerline_symbol": "",
+          "template": "  ",
+          "foreground": "p:text",
+          "background": "p:status"
+        }
+      ]
+    },
+    {
+      "type": "prompt",
+      "alignment": "left",
+      "newline": true,
+      "segments": [
+        {
+          "type": "text",
+          "style": "plain",
+          "template": "❯ ",
+          "foreground": "p:accent"
+        }
+      ]
+    }
+  ]
+}

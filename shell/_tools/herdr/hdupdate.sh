@@ -70,7 +70,7 @@ machine_update() {
 
 # A machine with no /bin/sh is Windows (zeph): it runs hdupdate.ps1, under the
 # same rule. Its checkout may have CRLF, so both sides hash without it.
-hdupdate_win_files=(shell/_tools/herdr/hdupdate.ps1 shell/_tools/claude/statusline-jobs.py)
+hdupdate_win_files=(shell/_tools/herdr/hdupdate.ps1 terminal/herdr-app/sync.ps1 shell/_tools/claude/statusline-jobs.py)
 
 machine_update_windows() {
   local m=$1 ours theirs out code

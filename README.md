@@ -53,7 +53,37 @@ My dotfiles :)
 
 7. The Herdr desktop app (herdr-core, which Herdr Mobile also reaches):
    `terminal/herdr-app/install.sh` links its keys (the herdr TUI's, with a
-   `ctrl-a` prefix popup), the manjuu and shiba themes and a pane header that marks panes
+   `ctrl-a` prefix popup), every theme in `terminal/herdr-app/themes` (the app
+   uses the one named in `~/.ssh/host-theme`) and a pane header that marks panes
    on other machines, and builds the Ctrl+Tab helper that shows and hides the
    app. Start herdr-core from the app on the machine's own screen, as with
    herdr: what it can reach in Downloads follows the app that started it.
+
+## A new Windows PC
+
+1. Install PowerShell 7, Git, oh-my-posh, AutoHotkey v1.1, the Herdr app with
+   herdr-core, and Claude Code (`windows/install.ps1` names what it can't
+   find, with how to get it). Then clone:
+
+   ```powershell
+   git clone git@github.com:danilojunS/dotfiles.git $HOME\.dotfiles
+   ```
+
+2. Pick the machine's theme, its own as on the Macs: one of
+   `terminal/herdr-app/themes` (manjuu, mocha, macchiato, frappe, latte,
+   gruvbox, gruvbox-hard, gruvbox-soft, foxpuccin, shiba), and run:
+
+   ```powershell
+   pwsh -File $HOME\.dotfiles\windows\install.ps1 -Theme mocha
+   ```
+
+   It writes `~/.ssh/host-theme`, has `$PROFILE` load
+   `terminal/powershell/profile.ps1` (oh-my-posh with that theme's palette,
+   Herdr panes painted in its colours, `hdupdate`), copies the Herdr app's
+   Windows keys, mods and themes and sets its theme, installs the Meslo font,
+   and starts the AutoHotkey scripts at login. `-Dry` shows it all first; it
+   is safe to run again.
+
+3. The app's files are copies on Windows, not links: after a pull, `hdupdate`
+   copies again what changed. Add the machines it should reach with
+   `hc machine add`, and name them in `~/.ssh/themes` for their colours.
