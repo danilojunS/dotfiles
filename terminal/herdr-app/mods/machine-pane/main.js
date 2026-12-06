@@ -68,12 +68,20 @@ function resolveMachine(machine, cx) {
 // when it restarts, and a pane at its prompt or running an agent sends none
 // again, so it shows the local theme's until a new prompt. The first time this
 // run of the app shows a remote pane, paint them again from its machine,
-// straight into the tty of the pane's shell; twice, as the shell does itself,
-// for an app that drops colours sent before it is showing the pane.
+// straight into the tty of the pane's shell; twice, as the shell does itself.
+// The app drops colours sent while a pane is not on screen, and this header
+// renders for panes in tabs that are not shown too (every remote tab, when the
+// mod reloads), so only a pane in the shown tab is painted, and one whose tab
+// went away before both were sent is tried again the next time it is shown.
 const repainted = new Set();
 
-function repaint(address, machine, cx) {
-  if (!address || repainted.has(address)) return;
+function tabShown(tab) {
+  const space = spaces().find(s => s.tabs.some(t => t.id === tab));
+  return !!space?.active && !!space.tabs.find(t => t.id === tab)?.active;
+}
+
+function repaint(address, tab, machine, cx) {
+  if (!address || repainted.has(address) || !tabShown(tab)) return;
   repainted.add(address);
   cx.spawn(async (cx) => {
     try {
@@ -81,6 +89,7 @@ function repaint(address, machine, cx) {
       if (!pid) return;
       for (const wait of [300, 1500]) {
         await cx.sleep(wait);
+        if (!tabShown(tab)) { repainted.delete(address); return; }
         await exec("/bin/zsh", ["-c",
           'source "$HOME/.dotfiles/shell/ssh-theme.sh" && _ssh_theme_paint_pid "$1"', "_", String(pid)],
           { on: machine });
@@ -114,7 +123,7 @@ function remoteOf(p, cx) {
   const machine = spaces().find(s => s.tabs.some(t => t.id === p.tab))?.machine;
   if (machine) {
     resolveMachine(machine, cx);
-    repaint(p.terminal, machine, cx);
+    repaint(p.terminal, p.tab, machine, cx);
     return { host: machine, ...(machineColours.get(machine) ?? UNTHEMED) };
   }
   return null;
