@@ -73,7 +73,15 @@ function resolveMachine(machine, cx) {
 // renders for panes in tabs that are not shown too (every remote tab, when the
 // mod reloads), so only a pane in the shown tab is painted, and one whose tab
 // went away before both were sent is tried again the next time it is shown.
+// A pane can lose them later too (a program in it resets them, the app drops
+// them), so every time another tab is shown its remote panes are painted again.
 const repainted = new Set();
+let shownTab;
+
+function noteShownTab() {
+  const tab = spaces().find(s => s.active)?.tabs.find(t => t.active)?.id;
+  if (tab !== shownTab) { shownTab = tab; repainted.clear(); }
+}
 
 function tabShown(tab) {
   const space = spaces().find(s => s.tabs.some(t => t.id === tab));
@@ -122,6 +130,7 @@ function remoteOf(p, cx) {
   }
   const machine = spaces().find(s => s.tabs.some(t => t.id === p.tab))?.machine;
   if (machine) {
+    noteShownTab();
     resolveMachine(machine, cx);
     repaint(p.terminal, p.tab, machine, cx);
     return { host: machine, ...(machineColours.get(machine) ?? UNTHEMED) };
