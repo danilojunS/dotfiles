@@ -26,7 +26,7 @@ link "$here/keys.json" "$app/keys.json"
 link "$here/AGENTS.local.md" "$app/AGENTS.local.md"
 for f in main.js mod.json; do link "$here/mods/prefix/$f" "$app/mods/prefix/$f"; done
 for f in main.js mod.json remote.svg; do link "$here/mods/machine-pane/$f" "$app/mods/machine-pane/$f"; done
-for f in main.js mod.json; do link "$here/mods/usage/$f" "$app/mods/usage/$f"; done
+for f in main.js mod.json codex-limits.sh; do link "$here/mods/usage/$f" "$app/mods/usage/$f"; done
 for t in "$here"/themes/*.json; do link "$t" "$app/themes/${t:t}"; done
 [ -e "$app/layouts/personal.json" ] || cp "$here/layouts/personal.json" "$app/layouts/personal.json"
 
