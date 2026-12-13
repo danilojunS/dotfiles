@@ -86,4 +86,33 @@ if [ -n "$HERDR_PANE_ID" ]; then
     --ttl-ms 90000 >/dev/null 2>&1 &!
 fi
 
+# Plan limits for the usage mod in Herdr's sidebar (terminal/herdr-app/mods/
+# usage): the rate_limits Claude Code sends here, into ~/.cache/claude-usage.json.
+# Every session writes there, an idle one with the numbers of its last reply,
+# so each window keeps the newest reading: the later reset, and for the same
+# reset the higher use. In the background, so the status line does not wait.
+if [[ $input == *'"rate_limits"'* ]]; then
+  {
+    f=~/.cache/claude-usage.json
+    zmodload zsh/datetime
+    jq -n --slurpfile old <(cat "$f" 2>/dev/null || echo '{}') --argjson input "$input" \
+      --argjson now $EPOCHSECONDS '
+      def sec: if type == "number" then (if . > 1e12 then . / 1000 else . end | floor)
+               elif type == "string" then (tonumber? // (sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601?))
+               else null end;
+      ($old[0].windows // {}) as $o
+      | {updated: $now, windows: ($o + (
+          $input.rate_limits | to_entries
+          | map(select(.value | type == "object" and (.used_percentage | type == "number")))
+          | map(.key as $k | {used: .value.used_percentage, resets: (.value.resets_at | sec)} as $n
+                | $o[$k] as $p
+                | {key: $k, value: (
+                    if $p == null or $p.resets == null or $n.resets == null then $n
+                    elif $p.resets > $n.resets and $p.resets > $now then $p
+                    elif $p.resets == $n.resets and $p.used > $n.used then $p
+                    else $n end)})
+          | from_entries))}' > "$f.$$" 2>/dev/null && mv "$f.$$" "$f" || rm -f "$f.$$"
+  } &!
+fi
+
 print -P -- "$out"

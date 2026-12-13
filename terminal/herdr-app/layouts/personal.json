@@ -267,6 +267,16 @@
           }
         },
         {
+          "id": "usage",
+          "type": "block",
+          "content": {
+            "mod": "usage"
+          },
+          "size": {
+            "px": 66
+          }
+        },
+        {
           "id": "sidebar-footer",
           "type": "block",
           "content": {

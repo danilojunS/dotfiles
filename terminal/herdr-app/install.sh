@@ -4,8 +4,8 @@
 # and build the Ctrl+Tab helper that shows or hides the app from anywhere
 # (herdr-toggle.swift), started at login.
 #
-# Linked, so a change here is live: keys.json, AGENTS.local.md, the prefix and
-# machine-pane mods, every theme in themes/. Not linked, because the app writes
+# Linked, so a change here is live: keys.json, AGENTS.local.md, the prefix,
+# machine-pane and usage mods, every theme in themes/. Not linked, because the app writes
 # them itself: layouts/personal.json is copied only when there is none (the app
 # keeps sizes and clicks in it, and machine-pane rewrites its focus colour),
 # and settings.json only gets its theme set: the machine's own, the first word
@@ -21,11 +21,12 @@ link() {
   ln -sfn "$1" "$2"
 }
 
-mkdir -p "$app/mods/prefix" "$app/mods/machine-pane" "$app/layouts" "$app/themes"
+mkdir -p "$app/mods/prefix" "$app/mods/machine-pane" "$app/mods/usage" "$app/layouts" "$app/themes"
 link "$here/keys.json" "$app/keys.json"
 link "$here/AGENTS.local.md" "$app/AGENTS.local.md"
 for f in main.js mod.json; do link "$here/mods/prefix/$f" "$app/mods/prefix/$f"; done
 for f in main.js mod.json remote.svg; do link "$here/mods/machine-pane/$f" "$app/mods/machine-pane/$f"; done
+for f in main.js mod.json; do link "$here/mods/usage/$f" "$app/mods/usage/$f"; done
 for t in "$here"/themes/*.json; do link "$t" "$app/themes/${t:t}"; done
 [ -e "$app/layouts/personal.json" ] || cp "$here/layouts/personal.json" "$app/layouts/personal.json"
 
