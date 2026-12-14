@@ -3,7 +3,7 @@
 // Claude Code sends them): a bar, the percentage, and when it resets. A thin
 // mark on the bar is how much of the window has gone by: a bar past its mark
 // is ahead of pace. Narrower than 160px (the folded sidebar), only the
-// percentages show.
+// percentages show. A client this machine does not have gets no section.
 //
 // Claude: ~/.cache/claude-usage.json, which Claude Code's status line
 // (shell/_tools/claude/statusline.sh, statusline.ps1 on Windows) writes from
@@ -73,6 +73,9 @@ export default class Usage extends View {
     this.codex = null;      // { at, result } of the last answer
     this.codexTried = 0;
     this.plan = null;
+    // Which clients this machine has: only those get a section. null until
+    // known. Looked for again with each reading, so one installed later shows.
+    this.has = { claude: null, codex: null };
     this.width = 240;
     if (checking()) return;
     this.loadClaude(cx);
@@ -101,7 +104,9 @@ export default class Usage extends View {
   loadPlan(cx) {
     cx.spawn(async (cx) => {
       try {
+        // Claude Code's own config: there once it has run on this machine.
         const text = await readTextFile(`${home()}/.claude.json`);
+        this.has.claude = text != null;
         this.plan = claudePlan(text ? JSON.parse(text).oauthAccount : null);
       } catch (_) {
         this.plan = null;
@@ -118,10 +123,14 @@ export default class Usage extends View {
         const r = window()?.platform === "windows"
           ? await exec("pwsh", ["-NoProfile", "-File", `${appHome()}/mods/usage/codex-limits.ps1`], { timeout: 30000 })
           : await exec("zsh", [`${appHome()}/mods/usage/codex-limits.sh`], { timeout: 30000 });
+        // 2: no codex on this machine. Any other failure keeps the section.
+        this.has.codex = r.code !== 2;
         const result = r.stdout.trim() ? JSON.parse(r.stdout) : null;
         if (result?.rateLimits) this.codex = { at: Date.now() / 1000, result };
       } catch (_) {
-        // Keeps the last answer; it goes dim once old.
+        // Keeps the last answer; it goes dim once old. A shell that would not
+        // start at all: no section until it does.
+        if (this.has.codex == null) this.has.codex = false;
       }
       cx.notify();
     });
@@ -198,7 +207,11 @@ export default class Usage extends View {
   render() {
     const t = theme();
     const now = Math.floor(Date.now() / 1000);
-    const sections = [this.claudeSection(now), this.codexSection(now)];
+    // Only the clients this machine has.
+    const sections = [
+      this.has.claude && this.claudeSection(now),
+      this.has.codex && this.codexSection(now),
+    ].filter(Boolean);
     const narrow = this.width < 160;
     const root = v_flex().id("usage-root").size_full().justify_center().gap(8)
       .px(narrow ? 6 : 14).bg(t.chrome).border_t(1).border_color(t.border)
@@ -212,6 +225,10 @@ export default class Usage extends View {
         return div().id(`u-${s.name}`).tooltip(this.tip(s, r, now))
           .text_color(s.stale ? t.dim : this.color(t, r.used)).child(h_flex().gap(4).items_center().child(image(s.icon).size(11).flex_none()).child(`${Math.round(r.used)}%`));
       }));
+    }
+    if (!sections.length) {
+      const known = this.has.claude != null && this.has.codex != null;
+      return root.text_color(t.dim).child(known ? "no Claude Code or Codex here" : "");
     }
     return root.children(sections.map((s) => this.section(t, s, now)));
   }

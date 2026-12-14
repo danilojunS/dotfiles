@@ -1,10 +1,11 @@
 # codex-limits for Windows: what codex-limits.sh beside it does on the Macs.
 # Asks Codex's own app-server (account/rateLimits/read): it signs in as the
 # codex CLI does, sends no prompt and spends nothing. Prints the answer's
-# result as one line of JSON, or nothing (exit 1) when Codex is missing or does
-# not answer within 15 seconds.
+# result as one line of JSON; nothing, exit 2, when there is no Codex here (the
+# mod then leaves its section out); nothing, exit 1, when Codex does not answer
+# within 15 seconds.
 $codex = (Get-Command codex -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-if (-not $codex) { exit 1 }
+if (-not $codex) { exit 2 }
 
 $psi = [Diagnostics.ProcessStartInfo]::new($codex, 'app-server')
 $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true

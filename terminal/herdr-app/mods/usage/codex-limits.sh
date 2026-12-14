@@ -2,8 +2,9 @@
 # codex-limits: the Codex plan's limits, for the usage mod. Asks Codex's own
 # app-server (account/rateLimits/read): it signs in as the codex CLI does,
 # sends no prompt and spends nothing. Prints the answer's result as one line of
-# JSON, or nothing (exit 1) when Codex is missing or does not answer in time.
-codex=$(whence -p codex) || exit 1
+# JSON; nothing, exit 2, when there is no Codex here (the mod then leaves its
+# section out); nothing, exit 1, when Codex does not answer in time.
+codex=$(whence -p codex) || exit 2
 out=$(mktemp -t codex-limits) || exit 1
 trap 'rm -f "$out"' EXIT
 zmodload zsh/datetime
