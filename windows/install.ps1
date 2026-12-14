@@ -16,6 +16,8 @@
 #   - the Herdr app's keys, mods and themes copied in (terminal/herdr-app/
 #     sync.ps1), its layout when it has none, and its theme set to the
 #     machine's;
+#   - Claude Code's status line (shell/_tools/claude/statusline.ps1), which
+#     feeds the usage mod;
 #   - the Meslo Nerd Font installed for this user, for the prompt's icons;
 #   - the AutoHotkey scripts in windows/autohotkey started at login;
 #   - the programs it needs and does not find, named with how to get them.
@@ -83,6 +85,24 @@ if ($s.theme -ne $Theme) {
     if ((Test-Path $settings) -and -not (Test-Path "$settings.before-dotfiles")) { Copy-Item $settings "$settings.before-dotfiles" }
     $s.theme = $Theme
     $s | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 $settings
+  }
+}
+
+# --- Claude Code's status line ----------------------------------------------------
+
+# shell/_tools/claude/statusline.ps1, which also feeds the usage mod; only the
+# "statusLine" key of ~/.claude/settings.json is set, the rest left as it is.
+$claudeSettings = Join-Path $HOME '.claude\settings.json'
+$cs = if (Test-Path $claudeSettings) { Get-Content -Raw $claudeSettings | ConvertFrom-Json -AsHashtable } else { [ordered]@{} }
+# The full path: Claude Code may run it in a shell that does not expand ~.
+$statusCmd = 'pwsh -NoProfile -File "' + ((Join-Path $dotfiles 'shell\_tools\claude\statusline.ps1') -replace '\\', '/') + '"'
+if ($cs.statusLine.command -ne $statusCmd) {
+  Say "~/.claude/settings.json: the status line"
+  if (-not $Dry) {
+    $null = New-Item -ItemType Directory -Force (Split-Path $claudeSettings)
+    if ((Test-Path $claudeSettings) -and -not (Test-Path "$claudeSettings.before-dotfiles")) { Copy-Item $claudeSettings "$claudeSettings.before-dotfiles" }
+    $cs.statusLine = [ordered]@{ type = 'command'; command = $statusCmd; refreshInterval = 30 }
+    $cs | ConvertTo-Json -Depth 20 | Set-Content -Encoding utf8 $claudeSettings
   }
 }
 

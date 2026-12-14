@@ -6,10 +6,12 @@
 // percentages show.
 //
 // Claude: ~/.cache/claude-usage.json, which Claude Code's status line
-// (shell/_tools/claude/statusline.sh) writes from the rate_limits it gets with
-// every reply; its plan from ~/.claude.json (the account's tiers, no token).
-// Codex: codex-limits.sh beside this file, every 5 minutes, which asks Codex's
-// own app-server, plan included. Nothing here reads a credential.
+// (shell/_tools/claude/statusline.sh, statusline.ps1 on Windows) writes from
+// the rate_limits it gets with every reply; its plan from ~/.claude.json (the
+// account's tiers, no token).
+// Codex: codex-limits.sh beside this file (codex-limits.ps1 on Windows), every
+// 5 minutes, which asks Codex's own app-server, plan included. Nothing here
+// reads a credential.
 import { View, div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { appHome, checking, exec, home, readTextFile, theme, window } from "herdr";
@@ -112,7 +114,10 @@ export default class Usage extends View {
     this.codexTried = Date.now() / 1000;
     cx.spawn(async (cx) => {
       try {
-        const r = await exec("zsh", [`${appHome()}/mods/usage/codex-limits.sh`], { timeout: 30000 });
+        // Windows has no zsh: codex-limits.ps1 there does the same.
+        const r = window()?.platform === "windows"
+          ? await exec("pwsh", ["-NoProfile", "-File", `${appHome()}/mods/usage/codex-limits.ps1`], { timeout: 30000 })
+          : await exec("zsh", [`${appHome()}/mods/usage/codex-limits.sh`], { timeout: 30000 });
         const result = r.stdout.trim() ? JSON.parse(r.stdout) : null;
         if (result?.rateLimits) this.codex = { at: Date.now() / 1000, result };
       } catch (_) {
