@@ -165,7 +165,7 @@ shell_reload_pane() {
   if (( dry )); then
     echo "$pane: would reload the shell"
   else
-    hc send "$pane" "$cmd" >/dev/null && echo "$pane: shell reloaded"
+    hc_send "$pane" "$cmd" >/dev/null && echo "$pane: shell reloaded"
   fi
 }
 
@@ -255,11 +255,11 @@ codex_restart_pane() {
     return
   fi
 
-  hc send "$pane" "/quit" >/dev/null
+  hc_send "$pane" "/quit" >/dev/null
   wait_until "! kill -0 $pid 2>/dev/null" || { echo "$label: did not exit, left as it was"; return; }
 
   # A session with nothing sent yet has nothing to resume: it starts afresh.
-  hc send "$pane" "(cd ${(q)cwd} && codex ${id:+resume }${(j: :)${(@q)args}} $id)" >/dev/null
+  hc_send "$pane" "(cd ${(q)cwd} && codex ${id:+resume }${(j: :)${(@q)args}} $id)" >/dev/null
   # Back once a Codex on the installed version runs in the pane.
   if wait_until '[ "$(codex_version "$(lsof -a -p "$(codex_pid $pane)" -d txt -Fn 2>/dev/null | sed -n "s/^n//p" | head -1)")" = "$codex_latest" ]'; then
     # Codex asks again at every start while ~/.codex/hooks.json has hooks

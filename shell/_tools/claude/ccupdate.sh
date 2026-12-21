@@ -32,6 +32,12 @@
 ccupdate_dir=${${(%):-%x}:A:h}
 
 # This machine's terminals: "<address> <program> <status>", "-" for none.
+# What these scripts type goes in as typed. Sent from inside a terminal, hc wraps
+# text for a pane that ran an agent in <hc from="t5">…</hc>: /exit then reaches
+# Claude Code as a message, not a command, and a shell gets a parse error.
+# Without a caller (no HC_TERMINAL_ID) it adds no tag.
+hc_send() { env -u HC_TERMINAL_ID hc send "$@"; }
+
 hc_terminals() {
   hc ls --json 2>/dev/null | jq -r '.terminals[] | select(.address | contains("/") | not)
     | "\(.address) \(.agent // "-") \(.status // "-")"'
@@ -196,7 +202,7 @@ claude_restart_pane() {
     return
   fi
 
-  hc send "$pane" "/exit" >/dev/null
+  hc_send "$pane" "/exit" >/dev/null
   # On the way out a session may ask to stop its cron jobs (yes, when we have
   # them to make again), then, in a worktree, whether to keep it (keep it);
   # each with the cursor on that answer. Cron jobs not in hand: Esc, it stays.
@@ -219,12 +225,12 @@ claude_restart_pane() {
   wait_until "! kill -0 $pid 2>/dev/null" || { echo "$label: did not exit, left as it was"; return; }
 
   # A subshell, so the pane's shell stays in its own folder.
-  hc send "$pane" "(cd ${(q)cwd} && claude ${(j: :)${(@q)args}} --resume $id)" >/dev/null
+  hc_send "$pane" "(cd ${(q)cwd} && claude ${(j: :)${(@q)args}} --resume $id)" >/dev/null
   if wait_until '[ "$(jq -r .sessionId ~/.claude/sessions/$(claude_pid $pane).json 2>/dev/null)" = "$id" ]'; then
     if [ -z "$crons" ]; then
       echo "$label: restarted $version -> $claude_latest"
     elif wait_until "prompt_is_empty $pane" &&
-      hc send "$pane" "ccupdate restarted this session onto Claude Code $claude_latest, which stopped its cron jobs. Run CronList; then, with CronCreate, make again each job below that it does not list, with the same cron, prompt and recurring, and nothing else; then say in one line what is scheduled. Jobs: $(jq -c . <<<"$crons")" >/dev/null; then
+      hc_send "$pane" "ccupdate restarted this session onto Claude Code $claude_latest, which stopped its cron jobs. Run CronList; then, with CronCreate, make again each job below that it does not list, with the same cron, prompt and recurring, and nothing else; then say in one line what is scheduled. Jobs: $(jq -c . <<<"$crons")" >/dev/null; then
       echo "$label: restarted $version -> $claude_latest, asked to make its $(jq length <<<"$crons") cron job(s) again"
     else
       echo "$label: restarted $version -> $claude_latest, but its cron jobs could not be asked for again: they are stopped" >&2
