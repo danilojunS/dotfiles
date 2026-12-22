@@ -204,7 +204,7 @@ $lib = {
   }
 
   function Restart-Claude($pane, $state) {
-    if ($pane -eq $env:HC_TERMINAL_ID) { return "${pane}: skipped, this pane" }
+    if ($pane -eq $selfPane) { return "${pane}: skipped, this pane" }
     $proc = Find-Agent $pane 'claude.exe'
     $regFile = $proc ? "$HOME/.claude/sessions/$($proc.ProcessId).json" : $null
     if (-not $regFile -or -not (Test-Path $regFile)) { return "${pane}: skipped, no Claude Code session found" }
@@ -300,7 +300,7 @@ $lib = {
   }
 
   function Restart-Codex($pane, $state) {
-    if ($pane -eq $env:HC_TERMINAL_ID) { return "${pane}: skipped, this pane" }
+    if ($pane -eq $selfPane) { return "${pane}: skipped, this pane" }
     $proc = Find-Agent $pane 'codex.exe'
     if (-not $proc) { return "${pane}: skipped, no Codex process found" }
     $label = "$pane (codex)"
@@ -392,11 +392,19 @@ foreach ($b in @(claude agents --json 2>$null | ConvertFrom-Json)) {
   if ($b.kind -eq 'background' -and $b.pid) { $work += @{ kind = 'bg'; agent = $b } }
 }
 
+# What this sends goes in as typed. Sent from inside a terminal, hc wraps text
+# for a pane that ran an agent in <hc from="t5">…</hc>: /exit then reaches
+# Claude Code as a message, not a command, and pwsh gets a parse error. Without
+# a caller (no HC_TERMINAL_ID) it adds no tag. The pane this runs in is kept
+# first, to be skipped; the variable goes only from this script's own process.
+$selfPane = $env:HC_TERMINAL_ID
+Remove-Item Env:HC_TERMINAL_ID -ErrorAction SilentlyContinue
+
 $libText = $lib.ToString()
 $lines = $work | ForEach-Object -ThrottleLimit 16 -Parallel {
   . ([scriptblock]::Create($using:libText))
   # What the functions above read from this script.
-  $dry = $using:dry; $all = $using:all; $jobsPy = $using:jobsPy
+  $dry = $using:dry; $all = $using:all; $jobsPy = $using:jobsPy; $selfPane = $using:selfPane
   $claudeLatest = $using:claudeLatest; $codexExe = $using:codexExe
   $w = $_
   try {
