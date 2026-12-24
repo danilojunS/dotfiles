@@ -40,8 +40,12 @@ HandleWindowsWithSameProcessAndClass(activeProcessName) {
 ***********************************
 */
 
-; Alt + ` - hotkey to activate NEXT Window of same type of the current App or Chrome Website Shortcut
-!`::
+
+; Ctrl + Up - hotkey to call Task View
+^Up::Send, #{Tab}
+
+; Win + Tab - hotkey to activate NEXT Window of same type of the current App or Chrome Website Shortcut
+#Tab::
 WinGet, activeProcessName, ProcessName, A
 
 if (activeProcessName = "chrome.exe") {

@@ -19,7 +19,8 @@
 #   - Claude Code's status line (shell/_tools/claude/statusline.ps1), which
 #     feeds the usage mod;
 #   - the Meslo Nerd Font installed for this user, for the prompt's icons;
-#   - the AutoHotkey scripts in windows/autohotkey started at login;
+#   - the AutoHotkey scripts in windows/autohotkey started at login, a shortcut
+#     to a copy elsewhere pointed at them;
 #   - the programs it needs and does not find, named with how to get them.
 
 param([string]$Theme, [switch]$Dry)
@@ -125,10 +126,12 @@ foreach ($font in Get-ChildItem (Join-Path $dotfiles 'fonts\Meslo') -Filter *.tt
 $startup = [Environment]::GetFolderPath('Startup')
 foreach ($ahk in Get-ChildItem (Join-Path $dotfiles 'windows\autohotkey') -Filter *.ahk) {
   $lnk = Join-Path $startup "$($ahk.BaseName).lnk"
-  if (Test-Path $lnk) { continue }
-  Say "at login: $($ahk.Name)"
+  # Opens the shortcut there is, or a new one with no target yet.
+  $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+  $was = $shortcut.TargetPath
+  if ($was -eq $ahk.FullName) { continue }
+  Say ("at login: $($ahk.Name)" + $(if ($was) { ", instead of $was" }))
   if (-not $Dry) {
-    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
     $shortcut.TargetPath = $ahk.FullName
     $shortcut.WorkingDirectory = $ahk.DirectoryName
     $shortcut.Save()

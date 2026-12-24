@@ -1,13 +1,24 @@
 ﻿#SingleInstance force
 #Persistent
 
+; Ctrl+Tab shows or hides Herdr. Only while Herdr is running: with it
+; closed, Ctrl+Tab is not taken, so other apps get it (browser tabs) and
+; Herdr is not started.
+global HerdrExe := "herdr-app.exe"
+
+; A hidden Herdr still counts as running.
+DetectHiddenWindows, On
+
+#If WinExist("ahk_exe " HerdrExe)
 ^Tab::
-If (IsWindowVisible("windowsterminal.exe"))
-    WinHide ahk_exe windowsterminal.exe
-Else
-    WinShow ahk_exe windowsterminal.exe
-    WinActivate ahk_exe windowsterminal.exe
+If (IsWindowVisible(HerdrExe) && WinActive("ahk_exe " HerdrExe)) {
+    WinHide, ahk_exe %HerdrExe%
+} Else {
+    WinShow, ahk_exe %HerdrExe%
+    WinActivate, ahk_exe %HerdrExe%
+}
 Return
+#If
 
 IsWindowVisible(pProcessName) {
 	DetectHiddenWindows, On
