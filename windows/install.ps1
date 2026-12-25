@@ -5,8 +5,9 @@
 #
 #   -Theme  the machine's theme, written to ~/.ssh/host-theme: one of
 #           terminal/herdr-app/themes/*.json (manjuu, mocha, shiba, ...). Each
-#           machine has its own, so a window always says where it is. Needed
-#           the first time; later runs keep the one there.
+#           machine has its own, so a window always says where it is. Later
+#           runs keep the one there; with none yet, every step but the theme's
+#           is done.
 #   -Dry    say what would be done, change nothing
 #
 # What it does, each step safe to run again:
@@ -38,9 +39,9 @@ $current = if (Test-Path $hostTheme) {
   (Get-Content $hostTheme | Where-Object { $_ -notmatch '^\s*(#|$)' } | Select-Object -First 1) -split '\s+' | Where-Object { $_ } | Select-Object -First 1
 }
 if (-not $Theme) { $Theme = $current }
-if (-not $Theme) { throw "No theme yet: run again with -Theme <name>, one of: $($themes -join ', ')" }
-if ($Theme -notin $themes) { throw "No theme '$Theme': pick one of $($themes -join ', ')" }
-if ($Theme -ne $current) {
+if (-not $Theme) { "no theme yet: the machine keeps no colour of its own until a run with -Theme <name>, one of: $($themes -join ', ')" }
+elseif ($Theme -notin $themes) { throw "No theme '$Theme': pick one of $($themes -join ', ')" }
+elseif ($Theme -ne $current) {
   Say "~/.ssh/host-theme: $Theme"
   if (-not $Dry) { $null = New-Item -ItemType Directory -Force $sshDir; Set-Content -Encoding utf8 $hostTheme $Theme }
 }
@@ -80,7 +81,7 @@ if (-not (Test-Path $layout)) {
 }
 $settings = Join-Path $appHome 'settings.json'
 $s = if (Test-Path $settings) { Get-Content -Raw $settings | ConvertFrom-Json -AsHashtable } else { @{} }
-if ($s.theme -ne $Theme) {
+if ($Theme -and $s.theme -ne $Theme) {
   Say "herdr-app: theme $Theme"
   if (-not $Dry) {
     if ((Test-Path $settings) -and -not (Test-Path "$settings.before-dotfiles")) { Copy-Item $settings "$settings.before-dotfiles" }
