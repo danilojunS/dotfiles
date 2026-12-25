@@ -21,6 +21,7 @@ import { panes, props, run, theme, home, terminals, spaces, exec, hc, layout } f
 const ACCENT = {
   "1e1e2e": "#f5c2e7", // mocha: Catppuccin pink
   "151210": "#b8961c", // shiba: dark yellow
+  "121a14": "#9ccc65", // matcha: matcha green
 };
 // How dark the header is: the theme background with this much black mixed in.
 const HEADER_SHADE = 0.3;

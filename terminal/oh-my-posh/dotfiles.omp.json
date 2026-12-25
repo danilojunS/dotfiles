@@ -13,6 +13,15 @@
         "python": "#8c7426",
         "status": "#a0412d"
       },
+      "matcha": {
+        "base": "#121a14",
+        "text": "#e6ecd8",
+        "accent": "#9ccc65",
+        "path": "#c5e1a5",
+        "git": "#2f4a32",
+        "python": "#4e6b3a",
+        "status": "#a0412d"
+      },
       "manjuu": {
         "base": "#121212",
         "text": "#a0a0a0",

@@ -71,7 +71,7 @@ My dotfiles :)
 
 2. Pick the machine's theme, its own as on the Macs: one of
    `terminal/herdr-app/themes` (manjuu, mocha, macchiato, frappe, latte,
-   gruvbox, gruvbox-hard, gruvbox-soft, foxpuccin, shiba), and run:
+   gruvbox, gruvbox-hard, gruvbox-soft, foxpuccin, shiba, matcha), and run:
 
    ```powershell
    pwsh -File $HOME\.dotfiles\windows\install.ps1 -Theme mocha

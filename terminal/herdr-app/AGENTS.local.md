@@ -18,6 +18,8 @@ this machine.
   badge naming it, and the focused pane's frame in the machine's bright colour.
   That mod rewrites the layout's `pane.focus.color` as focus moves.
 - Themes: `themes/manjuu.json`, the Ghostty and iTerm colours, and
-  `themes/shiba.json`, the shiba flavour (black and tan, dark yellow accent).
+  `themes/shiba.json`, the shiba flavour (black and tan, dark yellow accent),
+  and `themes/matcha.json`, the matcha flavour (green-black, matcha green
+  accent).
   A shell sets its machine's colours from ~/.ssh/host-theme
   (~/.dotfiles/shell/ssh-theme.sh).

@@ -70,6 +70,8 @@ _ssh_theme_flavour() {
     # A black-and-tan shiba inu: near-black coat, cream text. The Herdr
     # pane header frames it in dark yellow (terminal/herdr-app/mods/machine-pane).
     shiba)         echo "151210:f3e3c8" ;;
+    # Matcha tea: a green-black ground, cream text, a matcha green accent.
+    matcha)        echo "121a14:e6ecd8" ;;
     # The iTerm profile's own colours, under the name of the profile. Only
     # worth declaring on the machine that already opens on them: it buys the
     # host a name to announce rather than a new look, and pins the restore
@@ -208,6 +210,7 @@ _ssh_theme_cursor() {
   case "$1" in
     1e1e2e|1E1E2E) echo "f5c2e7" ;;  # mocha: Catppuccin pink
     151210)        echo "b8961c" ;;  # shiba: dark yellow
+    121a14)        echo "9ccc65" ;;  # matcha: matcha green
     121212)        echo "bbbbbb" ;;  # manjuu: Ghostty's cursor-color
     *)             echo "$2" ;;
   esac
