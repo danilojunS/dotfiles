@@ -15,8 +15,8 @@
 #   - $PROFILE dot-sources terminal/powershell/profile.ps1 (the old profile is
 #     kept as <name>.before-dotfiles);
 #   - the Herdr app's keys, mods and themes copied in (terminal/herdr-app/
-#     sync.ps1), its layout when it has none, and its theme set to the
-#     machine's;
+#     sync.ps1), its layout when it has none, that layout shown, and its
+#     theme set to the machine's;
 #   - Claude Code's status line (shell/_tools/claude/statusline.ps1), which
 #     feeds the usage mod;
 #   - the Meslo Nerd Font installed for this user, for the prompt's icons;
@@ -79,6 +79,16 @@ if (-not (Test-Path $layout)) {
     Copy-Item (Join-Path $dotfiles 'terminal\herdr-app\layouts\personal.json') $layout
   }
 }
+# Show it now, as install.sh does on the Macs: its pane header (mods/
+# machine-pane) is what paints panes on other machines in their colours. When
+# the app is not running, pick it there (ctrl-shift-l).
+$shared = Join-Path $appHome 'shared.json'
+$shown = if (Test-Path $shared) { (Get-Content -Raw $shared | ConvertFrom-Json).layout }
+if ($shown -ne 'personal' -and (Get-Command herdr-app -ErrorAction SilentlyContinue)) {
+  Say "herdr-app: show the personal layout"
+  if (-not $Dry) { try { herdr-app do layout.switch --name personal *> $null } catch {} }
+}
+
 $settings = Join-Path $appHome 'settings.json'
 $s = if (Test-Path $settings) { Get-Content -Raw $settings | ConvertFrom-Json -AsHashtable } else { @{} }
 if ($Theme -and $s.theme -ne $Theme) {
