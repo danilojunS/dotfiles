@@ -83,7 +83,7 @@ if (-not (Test-Path $layout)) {
 # machine-pane) is what paints panes on other machines in their colours. When
 # the app is not running, pick it there (ctrl-shift-l).
 $shared = Join-Path $appHome 'shared.json'
-$shown = if (Test-Path $shared) { (Get-Content -Raw $shared | ConvertFrom-Json).layout }
+$shown = if (Test-Path $shared) { (Get-Content -Raw $shared | ConvertFrom-Json -AsHashtable).layout }
 if ($shown -ne 'personal' -and (Get-Command herdr-app -ErrorAction SilentlyContinue)) {
   Say "herdr-app: show the personal layout"
   if (-not $Dry) { try { herdr-app do layout.switch --name personal *> $null } catch {} }
