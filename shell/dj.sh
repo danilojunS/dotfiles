@@ -174,14 +174,28 @@ alias hdrestore='zsh ~/.dotfiles/shell/_tools/herdr/hdsessions.sh restore'
 
 # antigen
 
+# One shell at a time from here to `antigen apply`. Antigen rebuilds its cache
+# with a plain `cat >` when this file changed, and after a reboot Herdr opens
+# every terminal at once: 33 shells wrote ~/.antigen/init.zsh over each other
+# and left it with a tail that does not parse. The first one builds it now, the
+# others wait and read it. After 10s a shell goes ahead anyway.
+if [ -n "$ZSH_VERSION" ] && [ -d "$HOME/.antigen" ] && zmodload zsh/system 2>/dev/null; then
+  : >>"$HOME/.antigen/.dotfiles-lock"
+  zsystem flock -t 10 -f _antigen_lock "$HOME/.antigen/.dotfiles-lock" 2>/dev/null
+fi
+
 # Antigen short-circuits on the mere existence of its generated cache, so a
-# zero-byte ~/.antigen/init.zsh (an interrupted first run, or two shells racing
-# on the `cat >` that truncates it) silently stubs out `antigen` and every
-# bundle below becomes a no-op. It never self-heals: the only rebuild trigger is
-# a check file being newer than its .zwc. Drop an empty cache before sourcing
-# antigen - it has already read the cache by the time `antigen apply` runs.
-[[ -f "$HOME/.antigen/init.zsh" && ! -s "$HOME/.antigen/init.zsh" ]] && \
-  rm -f "$HOME/.antigen/init.zsh" "$HOME/.antigen/init.zsh.zwc"
+# broken one (empty, cut short by an interrupted run, or with another's tail)
+# silently stubs out `antigen` or fails in every shell. It never self-heals: the
+# only rebuild trigger is a check file being newer than its .zwc. So drop a
+# cache that does not end at its one end mark before sourcing antigen - it has
+# already read the cache by the time `antigen apply` runs.
+if [[ -f "$HOME/.antigen/init.zsh" ]]; then
+  _antigen_cache=$(<"$HOME/.antigen/init.zsh")
+  [[ "${_antigen_cache#*#-- END ZCACHE GENERATED FILE}" == "" && -n "$_antigen_cache" ]] || \
+    rm -f "$HOME/.antigen/init.zsh" "$HOME/.antigen/init.zsh.zwc"
+  unset _antigen_cache
+fi
 
 [[ -f "/usr/share/zsh/share/antigen.zsh" ]] && source "/usr/share/zsh/share/antigen.zsh"
 [[ -f "/usr/local/share/antigen/antigen.zsh" ]] && source "/usr/local/share/antigen/antigen.zsh"
@@ -198,6 +212,9 @@ bindkey '^[OA' history-substring-search-up
 bindkey '^[OB' history-substring-search-down
 
 antigen apply
+
+[ -n "$_antigen_lock" ] && zsystem flock -u "$_antigen_lock"
+unset _antigen_lock
 
 # zoxide or autojump
 if command -v zoxide >/dev/null; then

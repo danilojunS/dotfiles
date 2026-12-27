@@ -13,12 +13,13 @@
 // 5 minutes, which asks Codex's own app-server, plan included. Nothing here
 // reads a credential.
 //
-// One thing apart from usage, here because this mod is always on screen: when
-// the app quits, it has hdsave (shell/_tools/herdr/hdsessions.sh) write down
-// the Claude Code sessions, for hdrestore after a reboot.
+// One thing apart from usage, here because this mod is always on screen: the
+// Claude Code sessions around a reboot (shell/_tools/herdr/hdsessions.sh). As
+// the app quits it has hdsave write them down; the first time it opens after a
+// boot it has hdrestore resume them.
 import { View, div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { appHome, checking, exec, home, readTextFile, theme, window } from "herdr";
+import { appHome, checking, exec, home, notify, readTextFile, theme, window } from "herdr";
 
 const CLAUDE = {
   five_hour: { label: "5h", length: 5 * 3600 },
@@ -85,11 +86,26 @@ export default class Usage extends View {
     this.loadClaude(cx);
     this.loadPlan(cx);
     this.loadCodex(cx);
+    this.restoreSessions(cx);
     cx.timer.every(10 * 60 * 1000, (cx) => this.loadPlan(cx));
     cx.timer.every(15000, (cx) => {
       this.loadClaude(cx);
       // Codex is asked over the network: only while the window can be seen.
       if (window()?.visible !== false && Date.now() / 1000 - this.codexTried >= CODEX_EVERY) this.loadCodex(cx);
+    });
+  }
+
+  // Does nothing but the first time after a boot: the script keeps track.
+  restoreSessions(cx) {
+    if (window()?.platform === "windows") return;
+    cx.spawn(async (_cx) => {
+      try {
+        const r = await exec("zsh", [`${home()}/.dotfiles/shell/_tools/herdr/hdsessions.sh`, "restore", "--auto"], { timeout: 600000 });
+        const said = r.stdout.trim();
+        if (said) notify({ title: "Claude sessions", body: said, timeout: 30000 });
+      } catch (_) {
+        // Still there by hand: hdrestore.
+      }
     });
   }
 

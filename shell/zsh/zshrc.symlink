@@ -30,6 +30,14 @@ if [[ -z "$SSH_AUTH_SOCK" && -z "$DOTFILES_NO_SSH_AGENT" ]] && command -v keycha
     else
       _kc=(keychain --eval --quiet --noask --nogui)
     fi
+    # The passphrase may be in the macOS Keychain, put there once with
+    #   /usr/bin/ssh-add --apple-use-keychain ~/.ssh/id_ed25519
+    # Then nothing is asked at all: start the agent with no key, and load it
+    # from there. Not there, or the Keychain locked (over SSH): asked below.
+    if [[ -n "$_kcmaj" && "$_kcmaj" -ge 3 ]]; then
+      eval "$(keychain add --eval --quiet --quick --noask --no-gui --ignore-missing id_ed25519 </dev/null)"
+      ssh-add -l >/dev/null 2>&1 || /usr/bin/ssh-add -q --apple-load-keychain </dev/null >/dev/null 2>&1
+    fi
     # Without a tty there is nowhere to type a passphrase either.
     [[ -t 0 ]] || _kc+=(--noask)
     # stderr must NOT be redirected: the passphrase prompt goes to stderr, and

@@ -12,10 +12,16 @@
 #                     them all. The Herdr app runs it as it quits (the usage
 #                     mod's close()), and launchd every 30 minutes
 #                     (terminal/herdr-app/install.sh), for a power cut.
+#                     Also dropped while a boot's restore is still to come, so
+#                     its few sessions do not stand in for the ones before.
 #   hdrestore [-n] [file]
 #                     after it, once Herdr is open: resume every session saved
 #     -n     only say what would be resumed
 #     file   that save, not the last one from before this boot
+#     --auto the Herdr app's, as it opens (the usage mod's init()): once a boot,
+#            waits up to 7 minutes for Herdr and for each shell's prompt (the
+#            first may be asking for the ssh passphrase, the others waiting on
+#            it), prints one line for a notification, the rest to restore.log
 #
 # One save per boot, in ~/.local/state/herdr-sessions/<boot id>.json: a save
 # made after a reboot, with the sessions not back yet, leaves the good one be.
@@ -35,7 +41,7 @@ source "$here/../claude/ccupdate.sh"
 zmodload zsh/datetime
 umask 077
 
-saves=~/.local/state/herdr-sessions
+saves=${HDSESSIONS_DIR:-$HOME/.local/state/herdr-sessions}
 boot=$(sysctl -n kern.bootsessionuuid)
 
 usage() { echo "usage: hdsave [--auto] | hdrestore [-n] [file]" >&2; exit 2; }
@@ -45,12 +51,22 @@ dry=0 file= auto=0
 for arg; do
   case $arg in
     -n) [ "$mode" = restore ] || usage; dry=1 ;;
-    --auto) [ "$mode" = save ] || usage; auto=1 ;;
+    --auto) auto=1 ;;
     -*) usage ;;
     *) [ "$mode" = restore ] && [ -z "$file" ] || usage; file=$arg ;;
   esac
 done
 
+mkdir -p "$saves"
+# Other boots' markers, by their exact names: never a save.
+for marker in "$saves"/*.claim(N/) "$saves"/*.restored(N.); do
+  [[ ${marker:t:r} == "$boot" ]] || rm -r -- "$marker"
+done
+if (( auto )) && [ "$mode" = restore ]; then
+  [ ! -e "$saves/$boot.restored" ] && mkdir "$saves/$boot.claim" 2>/dev/null || exit 0
+  deadline=$(( EPOCHSECONDS + 420 ))
+  until hc ls --json >/dev/null 2>&1 || (( EPOCHSECONDS > deadline )); do sleep 2; done
+fi
 hc ls --json >/dev/null 2>&1 || { echo "herdr-core is not running: open Herdr first" >&2; exit 1; }
 
 # --- hdsave --------------------------------------------------------------------
@@ -82,8 +98,10 @@ save_claude() {
 
 save() {
   local tmp line pane agent state info lost
-  local -a others
-  mkdir -p "$saves"
+  local -a others before
+  before=("$saves"/*.json(N))
+  before=(${before:#*/$boot.json})
+  (( auto && ${#before} )) && [ ! -e "$saves/$boot.restored" ] && exit 1
   tmp=$(mktemp -d) || exit 1
   trap 'rm -rf "$tmp"' EXIT
   for line in "${(@f)$(hc_terminals)}"; do
@@ -110,6 +128,7 @@ save() {
       { rm -f "$saves/.new"; exit 1; }
   fi
   mv "$saves/.new" "$saves/$boot.json"
+  : >"$saves/$boot.restored"
   # The last ten boots are plenty.
   rm -f "$saves"/*.json(N.om[11,-1])
 
@@ -126,7 +145,7 @@ save() {
   lost=$(jq -r '.sessions | group_by(.id)[] | select(length > 1) | "  ⚠ \(map(.pane) | join(", ")) (\(.[0].name))"' "$file")
   [ -n "$lost" ] && print -P "%F{yellow}%Bone session open in several terminals, only the first gets it back:%b%f" && print -r -- "$lost"
   (( ${#others} )) && print -P "%F{yellow}%Bnot saved, start by hand:%b%f" && printf '  ⚠ %s\n' "${others[@]}"
-  print "after the reboot: open Herdr, then hdrestore"
+  print "after the reboot: open Herdr, it resumes them (by hand: hdrestore)"
 }
 
 # --- hdrestore -----------------------------------------------------------------
@@ -142,6 +161,12 @@ session_running() {
   return 1
 }
 
+# A live terminal with its shell alone at an empty prompt.
+shell_ready() {
+  [ "$(hc get "$1" --json 2>/dev/null | jq '.state == "live" and .foreground.pid == .pid')" = true ] &&
+    shell_prompt_is_empty "$1"
+}
+
 restore_claude() {
   local s=$1 pane id cwd label info crons='[]' ask= what i again
   local -a args transcript
@@ -155,6 +180,9 @@ restore_claude() {
   (( ${#transcript} )) || { echo "$label: FAILED, its transcript is gone"; return; }
   [ -d "$cwd" ] || { echo "$label: FAILED, its folder is gone: $cwd"; return; }
   [ "$pane" = "$HC_TERMINAL_ID" ] && { echo "$label: SKIPPED, this terminal: $again"; return; }
+  if (( auto )); then
+    until shell_ready "$pane" || (( EPOCHSECONDS > deadline )); do sleep 2; done
+  fi
   info=$(hc get "$pane" --json 2>/dev/null)
   [ -n "$info" ] || { echo "$label: SKIPPED, no such terminal any more: $again"; return; }
   [ "$(jq '.state == "live" and .foreground.pid == .pid' <<<"$info")" = true ] ||
@@ -203,6 +231,7 @@ restore() {
     files=("$saves"/*.json(N.om))
     files=(${files:#*/$boot.json})
     file=${files[1]}
+    [ -n "$file" ] || (( ! auto )) || { : >"$saves/$boot.restored"; exit 0; }
     [ -n "$file" ] || { echo "hdrestore: no save from before this boot in $saves" >&2; exit 1; }
   fi
   jq -e .sessions "$file" >/dev/null 2>&1 || { echo "hdrestore: not a save: $file" >&2; exit 1; }
@@ -216,6 +245,7 @@ restore() {
       | "\(.pane) (\(.name)): SKIPPED, the same session as \($a.pane)"' "$file"
     wait
   } 2>&1 | tee "$out"
+  (( dry )) || : >"$saves/$boot.restored"
   print
   print -P "%B── summary ──%b"
   print "resumed: $(command grep -c ': resumed' "$out")   would resume: $(command grep -c ': would resume' "$out")   already running: $(command grep -c ': already running' "$out")"
@@ -227,6 +257,14 @@ restore() {
 
 case $mode in
   save) if (( auto )); then save >/dev/null 2>&1; else save; fi ;;
-  restore) restore ;;
+  restore)
+    if (( auto )); then
+      restore >"$saves/restore.log" 2>&1
+      n=$(command grep -c ': resumed' "$saves/restore.log")
+      left=$(sed -nE 's/^  ✗ (.*)\): (SKIPPED|FAILED|resumed).*/\1)/p' "$saves/restore.log" | paste -sd, - | sed 's/,/, /g')
+      (( n )) || [ -n "$left" ] && print -r -- "$n resumed${left:+; left for you: $left (see restore.log in ~/.local/state/herdr-sessions)}"
+    else
+      restore
+    fi ;;
   *) usage ;;
 esac
