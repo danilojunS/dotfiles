@@ -164,6 +164,12 @@ alias ccupdate='zsh ~/.dotfiles/shell/_tools/claude/ccupdate.sh'
 # shell/_tools/herdr/hdupdate.sh.
 alias hdupdate='zsh ~/.dotfiles/shell/_tools/herdr/hdupdate.sh'
 
+# Around a reboot: hdsave writes down the Claude Code session of every herdr
+# pane, hdrestore resumes them there, with their cron jobs and background
+# commands. See shell/_tools/herdr/hdsessions.sh.
+alias hdsave='zsh ~/.dotfiles/shell/_tools/herdr/hdsessions.sh save'
+alias hdrestore='zsh ~/.dotfiles/shell/_tools/herdr/hdsessions.sh restore'
+
 # import packages and tools
 
 # antigen

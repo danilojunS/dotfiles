@@ -2,7 +2,8 @@
 
 # The Herdr desktop app: link this folder's config into ~/.config/herdr-app,
 # and build the Ctrl+Tab helper that shows or hides the app from anywhere
-# (herdr-toggle.swift), started at login.
+# (herdr-toggle.swift), started at login. Also has launchd save the Claude Code
+# sessions every 30 minutes, for hdrestore after a power cut.
 #
 # Linked, so a change here is live: keys.json, AGENTS.local.md, the prefix,
 # machine-pane and usage mods, every theme in themes/. Not linked, because the app writes
@@ -61,6 +62,37 @@ cat > "$plist" <<PLIST
   <key>ThrottleInterval</key><integer>30</integer>
   <key>ProcessType</key><string>Interactive</string>
   <key>StandardErrorPath</key><string>/tmp/herdr-toggle.log</string>
+</dict>
+</plist>
+PLIST
+
+launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+launchctl bootstrap "gui/$(id -u)" "$plist"
+# --- hdsave every 30 minutes ---------------------------------------------------
+
+# In the background class: a few seconds of CPU, on what nothing else wants.
+label=com.dotfiles.hdsave
+plist="$HOME/Library/LaunchAgents/$label.plist"
+
+cat > "$plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$label</string>
+  <key>ProgramArguments</key><array>
+    <string>/bin/zsh</string>
+    <string>${here:h:h}/shell/_tools/herdr/hdsessions.sh</string>
+    <string>save</string>
+    <string>--auto</string>
+  </array>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StartInterval</key><integer>1800</integer>
+  <key>ProcessType</key><string>Background</string>
+  <key>LowPriorityIO</key><true/>
+  <key>StandardErrorPath</key><string>/tmp/hdsave.log</string>
 </dict>
 </plist>
 PLIST

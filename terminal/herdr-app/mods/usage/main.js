@@ -12,6 +12,10 @@
 // Codex: codex-limits.sh beside this file (codex-limits.ps1 on Windows), every
 // 5 minutes, which asks Codex's own app-server, plan included. Nothing here
 // reads a credential.
+//
+// One thing apart from usage, here because this mod is always on screen: when
+// the app quits, it has hdsave (shell/_tools/herdr/hdsessions.sh) write down
+// the Claude Code sessions, for hdrestore after a reboot.
 import { View, div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { appHome, checking, exec, home, readTextFile, theme, window } from "herdr";
@@ -202,6 +206,13 @@ export default class Usage extends View {
         .child(this.bar(t, r, barWidth))
         .child(div().w(32).flex_none().text_color(this.color(t, r.used)).child(`${Math.round(r.used)}%`))
         .child(div().w(76).flex_none().text_color(t.dim).truncate().child(this.until(r, now)))));
+  }
+
+  // On quit, and when the layout drops this mod. The save takes seconds and the
+  // app waits 250ms at most, but a command already started runs on.
+  async close(_cx) {
+    if (checking() || window()?.platform === "windows") return;
+    await exec("zsh", [`${home()}/.dotfiles/shell/_tools/herdr/hdsessions.sh`, "save", "--auto"], { timeout: 60000 });
   }
 
   render() {

@@ -20,7 +20,8 @@
 # on the way out. Background sessions (claude --bg) are respawned too.
 #
 # hdupdate (shell/_tools/herdr/hdupdate.sh) sources this file for its Claude
-# Code panes; sourced, it only defines the functions.
+# Code panes, and hdsessions.sh there for hdsave and hdrestore; sourced, it only
+# defines the functions.
 #
 # The session id comes from Claude Code's own ~/.claude/sessions/<pid>.json,
 # not from herdr: herdr's agent_session can lag behind a pane that resumed or
@@ -89,6 +90,16 @@ prompt_is_empty() {
       exit 0'
 }
 
+# The prompt (powerlevel10k's, two lines) is empty when its last "❯" line has
+# nothing typed after it, the right prompt's closing "─╯" aside.
+shell_prompt_is_empty() {
+  pane_screen "$1" |
+    awk '/^❯/ { last = $0 }
+         END { if (last == "") exit 1
+               sub(/^❯/, "", last); gsub(/[─╯[:space:]]/, "", last)
+               exit last != "" }'
+}
+
 # /exit in a worktree session opens "Exiting worktree session" with the cursor
 # on "1. Keep worktree"; only then is Enter safe to send.
 keep_worktree_asked() {
@@ -123,26 +134,15 @@ wait_until() {
   return 1
 }
 
-# One pane, start to end. Each runs in the background, all at once: the slow
-# part is waiting for a session to exit and come back, and the sessions do not
-# wait on each other.
-claude_restart_pane() {
-  local line=$1 pane state pid reg id cwd transcript started now version name label i crons=
-  local -a args argv
-  pane=${line%% *} state=${line#* }
-  [ "$pane" = "$HC_TERMINAL_ID" ] && { echo "$pane: skipped, this pane"; return; }
-
-  pid=$(claude_pid "$pane")
-  reg=~/.claude/sessions/$pid.json
-  [ -n "$pid" ] && [ -f "$reg" ] || { echo "$pane: skipped, no Claude Code session found"; return; }
-
-  id=$(jq -r .sessionId "$reg")
-  # Where the session is now, not where it started: sessions.json keeps the
-  # launch folder, but a session that went into a worktree (or cd-ed) has
-  # moved on, and resuming in the launch folder would put it back on the main
-  # checkout. The transcript's last entry has the current folder, but only once
-  # this process has written one; before that (just resumed, nothing sent yet)
-  # the process's own folder is the one it was resumed in.
+# Where a session is now, not where it started: sessions.json keeps the
+# launch folder, but a session that went into a worktree (or cd-ed) has
+# moved on, and resuming in the launch folder would put it back on the main
+# checkout. The transcript's last entry has the current folder, but only once
+# this process has written one; before that (just resumed, nothing sent yet)
+# the process's own folder is the one it was resumed in.
+claude_cwd() {
+  local pid=$1 reg=$2 id=$3 cwd started now
+  local -a transcript
   cwd=$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')
   [ -d "$cwd" ] || cwd=$(jq -r .cwd "$reg")
   transcript=(~/.claude/projects/*/$id.jsonl(N[1]))
@@ -154,6 +154,42 @@ claude_restart_pane() {
       | .cwd' 2>/dev/null | tail -1)
     [ -n "$now" ] && [ -d "$now" ] && cwd=$now
   fi
+  print -r -- "$cwd"
+}
+
+# The flags a pane's session was started with, minus the resume/continue ones,
+# one a line.
+claude_args() {
+  # Not named argv: in zsh that is $1 and on.
+  local i
+  local -a words
+  words=("${(@f)$(fg_args "$1")}")
+  for (( i = 1; i <= ${#words}; i++ )); do
+    case ${words[i]} in
+      -c|--continue|'') ;;
+      -r|--resume) [[ ${words[i+1]} == -* ]] || (( i++ )) ;;
+      --resume=*) ;;
+      *) print -r -- "${words[i]}" ;;
+    esac
+  done
+}
+
+# One pane, start to end. Each runs in the background, all at once: the slow
+# part is waiting for a session to exit and come back, and the sessions do not
+# wait on each other.
+claude_restart_pane() {
+  local line=$1 pane state pid reg id cwd transcript version name label i crons=
+  local -a args
+  pane=${line%% *} state=${line#* }
+  [ "$pane" = "$HC_TERMINAL_ID" ] && { echo "$pane: skipped, this pane"; return; }
+
+  pid=$(claude_pid "$pane")
+  reg=~/.claude/sessions/$pid.json
+  [ -n "$pid" ] && [ -f "$reg" ] || { echo "$pane: skipped, no Claude Code session found"; return; }
+
+  id=$(jq -r .sessionId "$reg")
+  cwd=$(claude_cwd "$pid" "$reg" "$id")
+  transcript=(~/.claude/projects/*/$id.jsonl(N[1]))
   version=$(jq -r .version "$reg")
   name=$(jq -r '.name // .sessionId' "$reg")
   label="$pane ($name)"
@@ -185,17 +221,7 @@ claude_restart_pane() {
   fi
   prompt_is_empty "$pane" || { echo "$label: skipped, prompt has a draft"; return; }
 
-  # Keep the flags it was started with, minus the resume/continue ones.
-  args=()
-  argv=("${(@f)$(fg_args "$pane")}")
-  for (( i = 1; i <= ${#argv}; i++ )); do
-    case ${argv[i]} in
-      -c|--continue|'') ;;
-      -r|--resume) [[ ${argv[i+1]} == -* ]] || (( i++ )) ;;
-      --resume=*) ;;
-      *) args+=("${argv[i]}") ;;
-    esac
-  done
+  args=(${(f)"$(claude_args "$pane")"})
 
   if (( dry )); then
     echo "$label: would restart $version -> $claude_latest in ${cwd/#$HOME/~}${crons:+, then have it make its $(jq length <<<"$crons") cron job(s) again}"

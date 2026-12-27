@@ -136,16 +136,6 @@ fi
 
 # --- Shells --------------------------------------------------------------------
 
-# The prompt (powerlevel10k's, two lines) is empty when its last "❯" line has
-# nothing typed after it, the right prompt's closing "─╯" aside.
-shell_prompt_is_empty() {
-  pane_screen "$1" |
-    awk '/^❯/ { last = $0 }
-         END { if (last == "") exit 1
-               sub(/^❯/, "", last); gsub(/[─╯[:space:]]/, "", last)
-               exit last != "" }'
-}
-
 shell_reload_pane() {
   local pane=$1 info argv0 cmd
   info=$(hc get "$pane" --json 2>/dev/null)
