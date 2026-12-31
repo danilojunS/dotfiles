@@ -48,7 +48,8 @@ function resolveMachine(machine, cx) {
   if (machineColours.has(machine)) return;
   machineColours.set(machine, null);
   // This computer's ~/.ssh/themes first; where that can't be asked (Windows has
-  // no zsh), the machine's own theme, the one its shells paint themselves.
+  // no zsh), the machine's own theme, the one its shells paint themselves:
+  // through zsh on a Mac, through PowerShell on a Windows machine.
   const ask = async (on, fn, ...args) => {
     try {
       const r = await exec("/bin/zsh", ["-c",
@@ -57,8 +58,20 @@ function resolveMachine(machine, cx) {
       return /^[0-9a-fA-F]{6}$/.test(bg) ? bg : null;
     } catch (_) { return null; }
   };
+  // A Windows machine has no zsh either: its theme is the first word of its
+  // ~/.ssh/host-theme, and its background that theme's file in the dotfiles.
+  const askWindows = async (on) => {
+    try {
+      const r = await exec("powershell", ["-NoProfile", "-Command",
+        '$n = (Get-Content "$HOME/.ssh/host-theme" -ErrorAction Stop | Where-Object { $_ -notmatch "^\\s*(#|$)" } | Select-Object -First 1) -split "\\s+" | Where-Object { $_ } | Select-Object -First 1; ' +
+        '(Get-Content -Raw "$HOME/.dotfiles/terminal/herdr-app/themes/$n.json" | ConvertFrom-Json).background'], { on });
+      const bg = r.stdout.trim().replace(/^#/, "");
+      return /^[0-9a-fA-F]{6}$/.test(bg) ? bg : null;
+    } catch (_) { return null; }
+  };
   cx.spawn(async (cx) => {
-    const bg = await ask(null, "_ssh_theme_target", machine) ?? await ask(machine, "_ssh_theme_host_spec");
+    const bg = await ask(null, "_ssh_theme_target", machine) ?? await ask(machine, "_ssh_theme_host_spec") ??
+      await askWindows(machine);
     if (bg) machineColours.set(machine, colours(bg));
     cx.notify();
   });
@@ -89,6 +102,29 @@ function tabShown(tab) {
   return !!space?.active && !!space.tabs.find(t => t.id === tab)?.active;
 }
 
+// Paint the machine's colours into the terminal of its process `pid`: through
+// zsh on a Mac (it writes to the pane's tty), else through PowerShell on a
+// Windows machine (terminal/powershell/paint-pid.ps1 attaches to the pane's
+// console and writes there). A machine found to have no zsh is not asked again.
+const noZsh = new Set();
+
+async function paintPid(machine, pid) {
+  if (!noZsh.has(machine)) {
+    try {
+      await exec("/bin/zsh", ["-c",
+        'source "$HOME/.dotfiles/shell/ssh-theme.sh" && _ssh_theme_paint_pid "$1"', "_", String(pid)],
+        { on: machine });
+      return;
+    } catch (e) {
+      // Only a zsh that is not there; an unreachable machine is tried again.
+      if (!/cannot start|no such file|cannot find/i.test(String(e?.message ?? e))) throw e;
+      noZsh.add(machine);
+    }
+  }
+  await exec("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+    `& "$HOME\\.dotfiles\\terminal\\powershell\\paint-pid.ps1" ${Number(pid)}`], { on: machine });
+}
+
 function repaint(address, tab, machine, cx) {
   if (!address || repainted.has(address) || !tabShown(tab)) return;
   repainted.add(address);
@@ -99,9 +135,7 @@ function repaint(address, tab, machine, cx) {
       for (const wait of [300, 1500]) {
         await cx.sleep(wait);
         if (!tabShown(tab)) { repainted.delete(address); return; }
-        await exec("/bin/zsh", ["-c",
-          'source "$HOME/.dotfiles/shell/ssh-theme.sh" && _ssh_theme_paint_pid "$1"', "_", String(pid)],
-          { on: machine });
+        await paintPid(machine, pid);
       }
     } catch (_) {}
   });
